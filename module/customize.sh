@@ -1,4 +1,4 @@
-ui_print '- Installing LHDCv5 test10 guarded patcher'
+ui_print '- Installing LHDCv5 test11 guarded patcher'
 ui_print '- Patches the current APEX only after compatibility checks'
 ui_print '- Keep existing LHDC audio policy and LSPosed v43 enabled'
 ui_print '- Reboot; disable this module and reboot to roll back'
