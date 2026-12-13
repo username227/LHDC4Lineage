@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
     private Spinner choices;
     private Button apply;
     private boolean foreground,active,polling,requesting;
-    private long generation, requestTime, since;
+    private long generation, requestTime, since, lastPoll;
     private int pending=-1, selected=-1;
     private String session="";
     private Telemetry.Sample sample;
@@ -47,21 +47,21 @@ public final class MainActivity extends Activity {
     }
     private TextView text(LinearLayout l,String s,int sp){TextView v=new TextView(this);v.setText(s);v.setTextSize(sp);int pad=(int)(4*getResources().getDisplayMetrics().density);v.setPadding(0,pad,0,pad);l.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;}
     private void controls(){boolean yes=active&&!requesting&&pending<0;choices.setEnabled(yes);apply.setEnabled(yes);}
-    @Override protected void onStart(){super.onStart();foreground=true;generation++;active=false;pending=-1;selected=-1;session="";since=0;sample=null;controls();refresh();}
+    @Override protected void onStart(){super.onStart();foreground=true;generation++;active=false;pending=-1;selected=-1;session="";since=0;lastPoll=0;sample=null;feedback.setText("");actual.setText("— kbps");controls();refresh();}
     @Override protected void onStop(){foreground=false;generation++;ui.removeCallbacks(tick);worker.execute(()->root.close());super.onStop();}
     @Override protected void onDestroy(){worker.execute(()->root.shutdown());worker.shutdown();super.onDestroy();}
     private static String broadcast(int i){return "/system/bin/am broadcast --user 0 --receiver-foreground -a org.lhdc.qualitytest.CONTROL_V4 -p com.android.bluetooth --ei index "+i;}
     private void refresh(){
         if(!foreground||polling||requesting)return;polling=true;long g=generation;
-        worker.execute(()->{String state=null,logs="",err=null;
+        worker.execute(()->{long pollStarted=System.currentTimeMillis();String state=null,logs="",err=null;
             try{state=RootSession.result(root.run(broadcast(-1)));String[] f=state.split("\\|");
                 if(f.length==8&&"ON".equals(f[1])&&"1".equals(f[3])){
                     int pid=Integer.parseInt(f[2]);if(pid<=0)throw new IOException("Invalid Bluetooth PID");
-                    logs=root.run("/system/bin/logcat -b all -d --pid="+pid+" -v epoch bluetooth:I '*:S' | grep -E 'lhdcv5_encoder::lhdc_api|setCodecConfigPreferenceNative|SetActivePeer' | tail -n 400");
+                    logs=root.run("/system/bin/logcat -b all -d --pid="+pid+" -v epoch bluetooth:I bluetooth-a2dp:I '*:S' | grep -E 'lhdcv5_encoder::lhdc_api|btif_a2dp_source_cleanup_codec_delayed:|bta_av_co.cc:.*SetActivePeer:' | tail -n 1200");
                 }
             }catch(Exception e){err=e.toString();}
             final String s=state,t=logs,error=err;
-            ui.post(()->{polling=false;if(foreground&&generation==g&&!requesting){render(s,t,error);schedule();}else if(foreground&&!requesting)refresh();});
+            ui.post(()->{polling=false;if(foreground&&generation==g&&!requesting){render(s,t,error);lastPoll=pollStarted;schedule();}else if(foreground&&!requesting)refresh();});
         });
     }
     private void schedule(){ui.removeCallbacks(tick);if(foreground)ui.postDelayed(tick,1500);}
@@ -71,15 +71,15 @@ public final class MainActivity extends Activity {
         try{
             int pid=Integer.parseInt(f[2]),sel=Telemetry.selected(Long.parseLong(f[4],16)),rate=Integer.parseInt(f[5]),bits=Integer.parseInt(f[6]);boolean playing="1".equals(f[3]);
             String key=f[2]+"/"+f[5]+"/"+f[6]+"/"+f[7];
-            if(!key.equals(session)){if(!session.isEmpty()){since=System.currentTimeMillis();sample=null;if(pending>=0){feedback.setText("Audio configuration changed; request not confirmed");pending=-1;}}session=key;}
-            if(selected!=sel){selected=sel;if(pending<0&&sel>=0)choices.setSelection(sel);}
+            if(!key.equals(session)){if(!session.isEmpty()){since=Math.max(since,lastPoll);sample=null;if(pending>=0){feedback.setText("Audio configuration changed; request not confirmed");pending=-1;}}session=key;}
+            if(selected!=sel){if(selected>=0&&pending!=sel){since=Math.max(since,lastPoll);sample=null;}selected=sel;if(pending<0&&sel>=0)choices.setSelection(sel);}
             connection.setText(playing?"LHDCv5 • Playing":"LHDCv5 • Idle");
             mode.setText("Selected mode: "+(sel>=0?Telemetry.LABELS[sel]:"Unknown (0x"+f[4]+")"));
             format.setText(Telemetry.sampleRate(rate)+" kHz / "+Telemetry.bitDepth(bits)+" bit");
             if(!playing){sample=null;actual.setText("— kbps");detail.setText("Playback idle");}
             else{
-                Telemetry.Sample x=Telemetry.latest(logs,pid,since);
-                if(x!=null&&(sample==null||x.time>=sample.time))sample=x;
+                Telemetry.Sample x=Telemetry.latest(logs,pid,since,rate,bits);
+                sample=Telemetry.confirms(x,sel,rate,since)?x:null;
                 actual.setText(sample==null?"— kbps":sample.rate+" kbps");
                 detail.setText(sample==null?"Waiting for native encoder report":"Last encoder-reported bitrate • "+Math.max(0,(System.currentTimeMillis()-sample.time)/1000)+" s ago");
             }
@@ -92,7 +92,7 @@ public final class MainActivity extends Activity {
             active=true;controls();
         }catch(Exception e){clear("Cannot decode Bluetooth status: "+e);}
     }
-    private void clear(String msg){active=false;controls();connection.setText(msg);actual.setText("— kbps");mode.setText("Selected mode: —");format.setText("Audio format: —");detail.setText("No current encoder report");if(!session.isEmpty())since=System.currentTimeMillis();session="";sample=null;if(pending>=0){feedback.setText("Request not confirmed: "+msg);pending=-1;}selected=-1;controls();}
+    private void clear(String msg){active=false;controls();connection.setText(msg);actual.setText("— kbps");mode.setText("Selected mode: —");format.setText("Audio format: —");detail.setText("No current encoder report");since=Math.max(since,lastPoll);session="";sample=null;if(pending>=0){feedback.setText("Request not confirmed: "+msg);pending=-1;}selected=-1;controls();}
     private void request(){
         if(!active||requesting||pending>=0)return;final int index=choices.getSelectedItemPosition();if(index<0||index>9)return;
         if(index==selected){feedback.setText("Already selected; encoder readout is independent.");return;}
