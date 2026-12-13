@@ -56,7 +56,7 @@ case "$cmd" in
  *) exec "$REALBB" "$cmd" "$@";;
 esac
 EOF
-cat > "$work/module/patch-library.sh" <<'EOF'
+cat > "$work/module/patch-dispatch.sh" <<'EOF'
 #!/bin/sh
 set -eu
 echo patch >> "$TESTROOT/events"

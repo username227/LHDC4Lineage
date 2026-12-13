@@ -1,4 +1,4 @@
-LHDCv5 0.3.7-test12 — guarded patcher (experimental, Moto G84)
+LHDCv5 0.3.8-test13 — guarded patcher (experimental, Moto G84)
 
 Replaces lhdc_quality_800. Keep the existing audio policy module and control
 v43 LSPosed APK. Install with Magisk and reboot. Toggle Bluetooth off/on if
@@ -6,8 +6,8 @@ boot.log indicates the loaded inode is still the original. If needed disable
 lhdc_quality_800 and reboot; no APEX files are modified on disk.
 
 No complete prepatched library is packaged. On boot a copy of the
-active Bluetooth APEX library is checked against the November or December
-11 structural profile. The code, data, ELF load layout, linkage, and cave
+active Bluetooth APEX library is discovered using ELF symbols and signatures.
+Its dependencies and geometry must match one of two reviewed layouts. The code, data, ELF load layout, linkage, and cave
 ranges required by the frozen test5 patch must match. Unrelated differences
 outside guarded ranges do not require an approved full-library hash. A new
 layout, changed guarded region, occupied cave, or failed verification rejects
@@ -56,3 +56,14 @@ test11 fallback. No automatic Bluetooth restart. Uncertain rollback requires
 reboot. Early boot timing and mount inheritance require on-device testing.
 To opt out of early mounting while retaining late fallback, create a file
 named late-only in the installed module directory, then reboot.
+
+Test13: use a native ARM64 Android Go executable for symbol-guided discovery
+and dynamic instruction generation. It retains the two reviewed dependency
+and geometry guards. It does not approve new layouts solely on symbol matches.
+The boot transaction and deadlines remain unchanged. The helper uses Magisk
+BusyBox xz with bounded decompression and no additional installed runtime.
+The original test12 shell patcher is retained unchanged; to select it for
+recovery, create /data/adb/modules/lhdc_quality_800/legacy-patcher and reboot.
+Remove that marker and reboot to reselect the dynamic generator. A dynamic
+rejection never silently selects the legacy patcher. If installation or
+boot fails, disable the module and reboot as before.

@@ -160,9 +160,9 @@ trap 'exit 1' HUP INT TERM
 if [ "$reuse" = 0 ]; then
   if [ "$mode" = early ]; then
     # Timeout only the pure file transformation, never a mount transaction.
-    "$bb" timeout -k 1 10 /system/bin/sh "$moddir/patch-library.sh" "$base" "$file" "$bb" || { echo 'Early patch not completed; deferring'; exit 10; }
+    "$bb" timeout -k 1 10 /system/bin/sh "$moddir/patch-dispatch.sh" "$base" "$file" "$bb" || { echo 'Early patch not completed; deferring'; exit 10; }
   else
-    /system/bin/sh "$moddir/patch-library.sh" "$base" "$file" "$bb" || fail 'Library compatibility verification failed; no new mounts applied'
+    /system/bin/sh "$moddir/patch-dispatch.sh" "$base" "$file" "$bb" || fail 'Library compatibility verification failed; no new mounts applied'
   fi
   patched=$(lhdc_sha256 "$file") || fail 'Cannot hash generated payload'
   [ "$patched" != "$original" ] || fail 'Patcher produced unchanged library'
