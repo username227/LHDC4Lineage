@@ -1,11 +1,11 @@
-LHDCv5 0.3.6-test11 — guarded patcher (experimental, Moto G84)
+LHDCv5 0.3.7-test12 — guarded patcher (experimental, Moto G84)
 
 Replaces lhdc_quality_800. Keep the existing audio policy module and control
 v43 LSPosed APK. Install with Magisk and reboot. Toggle Bluetooth off/on if
 boot.log indicates the loaded inode is still the original. If needed disable
 lhdc_quality_800 and reboot; no APEX files are modified on disk.
 
-No complete prepatched library is packaged. On late boot a copy of the
+No complete prepatched library is packaged. On boot a copy of the
 active Bluetooth APEX library is checked against the November or December
 11 structural profile. The code, data, ELF load layout, linkage, and cave
 ranges required by the frozen test5 patch must match. Unrelated differences
@@ -47,3 +47,12 @@ and identity changes. Boot timing and all native patch bytes are unchanged.
 Test11: check argv[0] in /proc/PID/cmdline instead of kernel comm; parse
 stat independently for PPID, state and start time. Regression fixture uses
 the observed Android stat layout with comm=main. No patch or timing changes.
+
+Test12: try guarded early mount only with ready APEX, init namespace, no
+zygote/Bluetooth, and conservative uptime bounds (start <12s, commit <20s).
+Pure patch timeout 10s. Late service verifies inherited mounts and can fill
+missing known-stock views with the same verified payload; otherwise uses
+test11 fallback. No automatic Bluetooth restart. Uncertain rollback requires
+reboot. Early boot timing and mount inheritance require on-device testing.
+To opt out of early mounting while retaining late fallback, create a file
+named late-only in the installed module directory, then reboot.
