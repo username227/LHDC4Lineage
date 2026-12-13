@@ -5,6 +5,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
 import java.io.*;
@@ -30,21 +32,49 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         if(android.os.Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(true);
         LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
-        int p=(int)(20*getResources().getDisplayMetrics().density);l.setPadding(p,p,p,p);
+        l.setPadding(dp(20),dp(24),dp(20),dp(24));
         l.setFocusableInTouchMode(true);l.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         TextView title=text(l,"LHDC Control",24);title.setTypeface(null,Typeface.BOLD);
         connection=text(l,"Checking Bluetooth…",16);
+        space(l,12);
         actual=text(l,"— kbps",44);actual.setTypeface(null,Typeface.BOLD);
         detail=text(l,"Waiting for encoder report",14);
-        mode=text(l,"Selected mode: —",18);format=text(l,"Audio format: —",16);
-        choices=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,Telemetry.LABELS);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);choices.setAdapter(a);l.addView(choices);
-        apply=new Button(this);apply.setText("Apply bitrate");l.addView(apply);apply.setOnClickListener(v->request());
+        space(l,16);
+        mode=text(l,"Selected mode: —",18);
+        format=text(l,"Audio format: —",16);
+        space(l,24);
+        TextView choiceLabel=text(l,"Choose bitrate mode",16);
+        choiceLabel.setTypeface(null,Typeface.BOLD);
+        space(l,4);
+        // Keep the platform spinner background and dropdown arrow inside an outlined field.
+        LinearLayout field=new LinearLayout(this);
+        field.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable outline=new GradientDrawable();
+        outline.setColor(android.graphics.Color.TRANSPARENT);
+        outline.setCornerRadius(dp(8));
+        outline.setStroke(dp(1),dark?0xff888888:0xff777777);
+        field.setBackground(outline);
+        field.setPadding(dp(8),0,dp(8),0);
+        l.addView(field,new LinearLayout.LayoutParams(-1,-2));
+        choices=new Spinner(this,Spinner.MODE_DROPDOWN);
+        choices.setId(View.generateViewId());
+        choiceLabel.setLabelFor(choices.getId());
+        choices.setMinimumHeight(dp(52));
+        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,Telemetry.LABELS);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        choices.setAdapter(a);
+        field.addView(choices,new LinearLayout.LayoutParams(-1,-2));
+        space(l,12);
+        apply=new Button(this);apply.setText("Apply bitrate");apply.setMinHeight(dp(48));l.addView(apply);apply.setOnClickListener(v->request());
+        space(l,4);
         feedback=text(l,"",15);
+        space(l,12);
         text(l,"1,000 kbps requires 96 kHz; at 44.1/48 kHz it is capped at 900.",13);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(l);setContentView(scroll);l.requestFocus();scroll.post(()->scroll.scrollTo(0,0));
         controls();
     }
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private void space(LinearLayout l,int height){l.addView(new Space(this),new LinearLayout.LayoutParams(1,dp(height)));}
     private TextView text(LinearLayout l,String s,int sp){TextView v=new TextView(this);v.setText(s);v.setTextSize(sp);int pad=(int)(4*getResources().getDisplayMetrics().density);v.setPadding(0,pad,0,pad);l.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;}
     private void controls(){boolean yes=active&&!requesting&&pending<0;choices.setEnabled(yes);apply.setEnabled(yes);}
     @Override protected void onStart(){super.onStart();foreground=true;generation++;active=false;pending=-1;selected=-1;session="";since=0;lastPoll=0;sample=null;feedback.setText("");connection.setText("Checking Bluetooth…");actual.setText("— kbps");mode.setText("Selected mode: —");format.setText("Audio format: —");detail.setText("Waiting for encoder report");controls();refresh();}
