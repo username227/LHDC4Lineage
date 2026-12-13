@@ -1,0 +1,3 @@
+clang --target=aarch64-linux-gnu -c test5.S -o test5.o
+ld.lld -T test5.ld --defsym=native_setter=0x39433c --defsym=log_print=0xda8770 --defsym=return_to_send=0x924290 --defsym=original_cond=0x92412c --defsym=globals_page=0xe2f000 --defsym=resume_packet=0x924080 --defsym=original_packet=0x923fc4 --defsym=resume_reject=0x9240f4 --defsym=original_reject=0x9240b0 -e entry test5.o -o test5.elf
+llvm-objcopy -O binary --only-section=.text test5.elf test5.bin

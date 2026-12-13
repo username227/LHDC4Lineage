@@ -1,0 +1,6 @@
+id=lhdc_quality_800
+name=LHDCv5 Quality + Adaptive EXPERIMENTAL (Moto G84)
+version=0.3.0-test5
+versionCode=6
+author=LHDC project
+description=EXPERIMENTAL 44.1/48/96 kHz fixed 256-900/1000 and adaptive option 1 (400-900/1000). Requires existing LHDC audio policy and LSPosed v3. Reboot. 88.2/192 kHz unsupported.

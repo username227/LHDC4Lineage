@@ -1,0 +1,7 @@
+sample_rate_hz,bit_depth,attempted_kbps,fallback_kbps,queue_packets,seconds_at_attempted_rate,retry_ticks
+44100,16,800,700,17,3.018,600
+44100,24,800,700,17,4.1,600
+48000,16,900,800,16,1.501,600
+48000,24,900,800,21,0.98,600
+96000,16,900,800,18,1.56,600
+96000,24,900,800,19,1.344,600

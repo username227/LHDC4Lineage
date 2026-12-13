@@ -1,0 +1,12 @@
+*.so
+*.apk
+*.zip
+*.jks
+*.keystore
+*.o
+*.elf
+*.bin
+__pycache__/
+/boot.log
+/module/boot.log
+/packages/

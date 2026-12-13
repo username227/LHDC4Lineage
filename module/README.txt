@@ -1,0 +1,41 @@
+LHDCv5 0.3.4-test9 — guarded patcher (experimental, Moto G84)
+
+Replaces lhdc_quality_800. Keep the existing audio policy module and control
+v43 LSPosed APK. Install with Magisk and reboot. Toggle Bluetooth off/on if
+boot.log indicates the loaded inode is still the original. If needed disable
+lhdc_quality_800 and reboot; no APEX files are modified on disk.
+
+No complete prepatched library is packaged. On late boot a copy of the
+active Bluetooth APEX library is checked against the November or December
+11 structural profile. The code, data, ELF load layout, linkage, and cave
+ranges required by the frozen test5 patch must match. Unrelated differences
+outside guarded ranges do not require an approved full-library hash. A new
+layout, changed guarded region, occupied cave, or failed verification rejects
+before mounting. This is conservative, not a universal automatic relocator.
+
+The patcher uses the same ten quality options and the same adaptive assembly
+as test5, re-linked for the December build. It verifies original bytes,
+replacement bytes, output length and a full reverse-delta checksum. For the
+two known stock inputs it also checks the known output digest. Dynamic APEX
+alias discovery is by backing device and inode. Mount rollback is attempted
+if any mount fails. No automatic Bluetooth process kill or preference change.
+
+Static/offline tests: November reconstructed original produces the exact
+previous test5 payload; December produces a relocated payload. Modified
+build-ID is accepted, changes to guarded instruction/table/cave/ELF rejected.
+Android runtime, new mount logic, radio behavior and ABR are not yet tested.
+No guarantee of future compatibility or absence of crashes. 88.2/192 kHz
+unsupported; 900/1000 fixed may stutter. Disable module and reboot if needed.
+
+Test7: portable BusyBox block extraction; logs input digest and distinguishes
+read errors from actual guard mismatches. Patch profiles unchanged.
+
+Test8: renamed digest helper to avoid Android shell builtin collisions;
+uses Android native sha256sum where available, validates every digest format,
+and fails on empty output. No changes to patch profiles.
+
+Test9: wait for Android boot completion; require a stable zygote PID and mount
+namespace before patching and again before mounting. Retry readiness changes
+before any mount; fail closed and attempt rollback if a race occurs after
+mounting begins. Log old/current PID and namespace. If rollback is incomplete,
+retain staging until reboot. No patch profile or digest guard changes.
