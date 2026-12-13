@@ -1,4 +1,4 @@
-LHDCv5 0.3.4-test9 — guarded patcher (experimental, Moto G84)
+LHDCv5 0.3.5-test10 — guarded patcher (experimental, Moto G84)
 
 Replaces lhdc_quality_800. Keep the existing audio policy module and control
 v43 LSPosed APK. Install with Magisk and reboot. Toggle Bluetooth off/on if
@@ -39,3 +39,7 @@ namespace before patching and again before mounting. Retry readiness changes
 before any mount; fail closed and attempt rollback if a race occurs after
 mounting begins. Log old/current PID and namespace. If rollback is incomplete,
 retain staging until reboot. No patch profile or digest guard changes.
+
+Test10: distinguish the init-managed zygote64 from transient forked children.
+Validate parent PID, process start time and mount namespace; reject ambiguity
+and identity changes. Boot timing and all native patch bytes are unchanged.

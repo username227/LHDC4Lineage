@@ -12,22 +12,13 @@ file=$dir/patched.so
 fail(){ echo "ERROR: $*" >&2; exit 1; }
 [ -x "$bb" ] || fail 'Missing Magisk BusyBox'
 [ -f "$base" ] || exit 10
-zyg=$(pidof zygote64 || true)
-case "$zyg" in ''|*[!0-9]*) echo 'zygote64 not ready'; exit 10;; esac
-zyg_ns=$("$bb" readlink "/proc/$zyg/ns/mnt") || exit 10
-[ -n "$zyg_ns" ] || exit 10
-check_zygote(){
-  current_zyg=$(pidof zygote64 || true)
-  current_ns=''
-  if [ "$current_zyg" = "$zyg" ]; then
-    current_ns=$("$bb" readlink "/proc/$zyg/ns/mnt" 2>/dev/null || true)
-  fi
-  if [ "$current_zyg" != "$zyg" ] || [ "$current_ns" != "$zyg_ns" ]; then
-    echo "Zygote changed: expected PID=$zyg namespace=$zyg_ns; current PID=${current_zyg:-none} namespace=${current_ns:-unknown}" >&2
-    return 1
-  fi
-}
-echo "Zygote candidate: PID=$zyg namespace=$zyg_ns"
+zygote_proc_root=/proc
+. "$moddir/zygote.sh"
+zyg_identity=$(find_zygote64) || { echo 'Init-managed zygote64 not ready'; exit 10; }
+read -r zyg zyg_start zyg_ns <<EOF_ZYGOTE
+$zyg_identity
+EOF_ZYGOTE
+echo "Zygote candidate: PID=$zyg start=$zyg_start namespace=$zyg_ns"
 sleep 5
 check_zygote || exit 10
 scope=global
