@@ -267,77 +267,145 @@ type plan struct {
 	Deps      map[string]int
 }
 
-// Validate a single complete XZ stream before invoking BusyBox. Its index
-// must describe exactly the bytes between the header and index; reject
-// trailing data, concatenated streams and excessive expansion. BusyBox
-// additionally verifies/decodes the blocks, under independent limits.
+// XZ format specification: https://tukaani.org/xz/xz-file-format.txt
+func xzVLI(d []byte, pos *int) int {
+	v := uint64(0)
+	for i := 0; i < 9; i++ {
+		req(*pos < len(d), "truncated XZ VLI")
+		b := d[*pos]
+		*pos += 1
+		v |= uint64(b&127) << uint(7*i)
+		if b&128 == 0 {
+			req((i == 0 || b != 0) && v <= uint64(maxDebug), "invalid XZ VLI")
+			return int(v)
+		}
+	}
+	req(false, "invalid XZ VLI")
+	return 0
+}
+
+// Verify the LZMA2 chunk framing against the indexed compressed length.
+// Otherwise a dishonest index could hide a second block header from the
+// dictionary preflight while the streaming decoder discovers it itself.
+func xzChunks(d []byte) {
+	pos := 0
+	for pos < len(d) {
+		control := d[pos]
+		pos++
+		if control == 0 {
+			req(pos == len(d), "XZ LZMA2 end marker disagrees with index")
+			return
+		}
+		size := 0
+		if control == 1 || control == 2 {
+			h := span(d, pos, 2)
+			size = int(binary.BigEndian.Uint16(h)) + 1
+			pos += 2
+		} else {
+			req(control >= 0x80, "invalid XZ LZMA2 chunk control")
+			h := span(d, pos, 4)
+			size = int(binary.BigEndian.Uint16(h[2:])) + 1
+			pos += 4
+			if control >= 0xc0 {
+				span(d, pos, 1)
+				pos++
+			}
+		}
+		span(d, pos, size)
+		pos += size
+	}
+	req(false, "missing XZ LZMA2 end marker")
+}
+
+// Validate every indexed block before the decoder can allocate a dictionary.
+// Accept single LZMA2 filters, as used by the reviewed mini-debug streams.
+func xzBlock(block []byte, unpadded, output, checkSize int) {
+	req(len(block) >= 12 && block[0] != 0, "invalid XZ block header")
+	hs := (int(block[0]) + 1) * 4
+	req(hs >= 8 && hs+checkSize < unpadded, "invalid XZ block header size")
+	h := span(block, 0, hs)
+	body := h[:hs-4]
+	req(crc32.ChecksumIEEE(body) == u32(h, hs-4), "invalid XZ block header CRC")
+	flags := h[1]
+	req(flags&0x3f == 0, "unsupported XZ filter chain or block flags")
+	pos := 2
+	compressed := unpadded - hs - checkSize
+	if flags&0x40 != 0 {
+		req(xzVLI(body, &pos) == compressed, "XZ block compressed size mismatch")
+	}
+	if flags&0x80 != 0 {
+		req(xzVLI(body, &pos) == output, "XZ block output size mismatch")
+	}
+	req(xzVLI(body, &pos) == 0x21 && xzVLI(body, &pos) == 1 && pos < len(body), "unsupported XZ filter")
+	prop := body[pos]
+	pos++
+	// Property 40 denotes 4 GiB minus one and is never acceptable here.
+	req(prop < 40 && uint64(2|prop&1)<<uint(prop/2+11) <= maxDebug, "XZ dictionary exceeds 64 MiB or is invalid")
+	for _, b := range body[pos:] {
+		req(b == 0, "invalid XZ block header padding")
+	}
+	xzChunks(block[hs : hs+compressed])
+	for _, b := range block[hs+compressed : len(block)-checkSize] {
+		req(b == 0, "invalid XZ block padding")
+	}
+}
+
+// Validate a single complete stream and all indexed block headers. Reject
+// trailing data, concatenated streams and excessive expansion.
 func xzSize(d []byte) int {
 	req(len(d) >= 24 && bytes.Equal(d[:6], []byte{0xfd, 0x37, 0x7a, 0x58, 0x5a, 0}), "invalid XZ header")
 	req(d[6] == 0 && (d[7] == 0 || d[7] == 1 || d[7] == 4 || d[7] == 10) && crc32.ChecksumIEEE(d[6:8]) == u32(d, 8), "invalid XZ header flags")
+	checkSize := map[byte]int{0: 0, 1: 4, 4: 8, 10: 32}[d[7]]
 	f := d[len(d)-12:]
 	req(f[10] == 'Y' && f[11] == 'Z' && bytes.Equal(f[8:10], d[6:8]) && crc32.ChecksumIEEE(f[4:10]) == u32(f, 0), "invalid XZ footer")
 	indexSize := (int(u32(f, 4)) + 1) * 4
 	req(indexSize >= 8 && indexSize <= len(d)-24, "invalid XZ index size")
-	io := len(d) - 12 - indexSize
-	idx := d[io : len(d)-12]
+	indexOff := len(d) - 12 - indexSize
+	idx := d[indexOff : len(d)-12]
 	body := idx[:len(idx)-4]
 	req(body[0] == 0 && crc32.ChecksumIEEE(body) == u32(idx, len(body)), "invalid XZ index")
 	pos := 1
-	vli := func() int {
-		v := uint64(0)
-		for i := 0; i < 9; i++ {
-			req(pos < len(body), "truncated XZ VLI")
-			b := body[pos]
-			pos++
-			v |= uint64(b&127) << uint(7*i)
-			if b&128 == 0 {
-				req((i == 0 || b != 0) && v <= uint64(maxDebug), "invalid XZ VLI")
-				return int(v)
-			}
-		}
-		req(false, "invalid XZ VLI")
-		return 0
-	}
-	count := vli()
+	count := xzVLI(body, &pos)
 	req(count > 0 && count <= (len(body)-pos)/2, "invalid XZ record count")
-	blocks, total := 0, 0
+	blockOff, total := 12, 0
 	for i := 0; i < count; i++ {
-		b, n := vli(), vli()
+		b, n := xzVLI(body, &pos), xzVLI(body, &pos)
 		req(b > 0 && b <= len(d) && n <= maxDebug-total, "invalid XZ block size")
-		blocks += (b + 3) &^ 3
+		padded := (b + 3) &^ 3
+		req(padded <= indexOff-blockOff, "invalid XZ block extent")
+		xzBlock(span(d, blockOff, padded), b, n, checkSize)
+		blockOff += padded
 		total += n
-		req(blocks <= io-12, "invalid XZ block extent")
 	}
-	req(blocks == io-12 && len(body)-pos <= 3 && total > 0, "XZ stream length mismatch")
+	req(blockOff == indexOff && len(body)-pos <= 3 && total > 0, "XZ stream length mismatch")
 	for _, b := range body[pos:] {
 		req(b == 0, "invalid XZ index padding")
 	}
 	return total
 }
 
-// Use Magisk's BusyBox xz, which must be available on the target.
-// Bound child address space, duration and decompressed
-// output; do not install Python, Termux or another runtime on the phone.
+// Invoke BusyBox directly. The former RLIMIT_AS cap aborted on Android.
+// Bound the dictionary, output and subprocess duration instead.
 func decompress(bb string, d []byte) []byte {
 	req(len(d) > 0 && len(d) <= maxDebug, "invalid compressed debug size")
 	expectedSize := xzSize(d)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bb, "sh", "-c", `ulimit -v 131072 || exit 70; exec "$1" xz -dc`, "lhdc-xz", bb)
+	cmd := exec.CommandContext(ctx, bb, "xz", "-dc")
 	cmd.Stdin = bytes.NewReader(d)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
 	pipe, err := cmd.StdoutPipe()
 	req(err == nil, "cannot open xz pipe")
 	req(cmd.Start() == nil, "cannot start xz")
-	decoded, err := io.ReadAll(io.LimitReader(pipe, maxDebug+1))
-	if err != nil || len(decoded) > maxDebug {
+	decoded, err := io.ReadAll(io.LimitReader(pipe, int64(expectedSize)+1))
+	if err != nil || len(decoded) > expectedSize {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		req(false, "oversized or unreadable mini debug stream")
 	}
 	err = cmd.Wait()
-	req(err == nil && ctx.Err() == nil && len(decoded) == expectedSize, "mini debug decompression failed")
+	req(ctx.Err() == nil, "mini debug decompression timed out")
+	req(err == nil, fmt.Sprintf("mini debug decompression failed: %v", err))
+	req(len(decoded) == expectedSize, "mini debug decompressed size mismatch")
 	return decoded
 }
 func locate(e *elf, r locRecipe, bb string) plan {

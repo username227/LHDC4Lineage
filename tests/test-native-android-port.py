@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the Android Go generator compiled for the host against the Python oracle."""
 import importlib.util
+import binascii
 import json
 import os
 from pathlib import Path
@@ -86,6 +87,62 @@ def main():
         off=e.shoff+e.sections.index(e.section('.gnu_debugdata'))*64+32
         bad=bytearray(dec);struct.pack_into('<Q',bad,off,e.section('.gnu_debugdata')[5]+1)
         src.write_bytes(bad);invoke(src,None,'reject trailing XZ byte')
+        # Every block is preflighted, including a later block in a multi-block
+        # stream. Recalculate the header CRC to exercise dictionary validation,
+        # not just checksum failure. The wrapper must never be invoked on a
+        # malformed stream; on valid input it permits only direct xz -dc.
+        debug = e.section('.gnu_debugdata')[4]
+        stream = dec[debug:debug+e.section('.gnu_debugdata')[5]]
+        footer = stream[-12:]
+        index_size = (struct.unpack_from('<I',footer,4)[0]+1)*4
+        index = stream[-12-index_size:-16]
+        pos = 1
+        def vli():
+            nonlocal pos
+            n = shift = 0
+            while True:
+                b = index[pos]; pos += 1
+                n |= (b & 127) << shift
+                if b < 128: return n
+                shift += 7
+        count = vli()
+        blocks = []
+        block = debug+12
+        for _ in range(count):
+            unpadded, size = vli(), vli()
+            blocks.append((block, unpadded))
+            block += (unpadded+3)&~3
+        assert len(blocks)>1
+        called = w/'decoder-called'
+        wrapper = w/'decoder-wrapper'
+        wrapper.write_text('#!/bin/sh\n' + 'touch '+str(called)+'\n' +
+                           '[ "$#" = 2 ] && [ "$1" = xz ] && [ "$2" = -dc ] || exit 99\n' +
+                           'exec '+bb+' "$@"\n')
+        wrapper.chmod(0o755)
+        src.write_bytes(dec)
+        command = [str(exe),str(src),str(out),str(wrapper)]
+        result = subprocess.run(command,capture_output=True,timeout=15)
+        assert result.returncode==0 and called.exists() and out.read_bytes()==expected, result.stderr
+        out.unlink();called.unlink()
+        print('PASS direct BusyBox invocation without shell or virtual limit')
+        for label,offset in [('first',blocks[0][0]),('last',blocks[-1][0])]:
+            # Known fixtures have a single LZMA2 filter and no optional sizes.
+            assert dec[offset+1:offset+4]==b'\x00\x21\x01'
+            for prop in (29,40,255):
+                bad=bytearray(dec);bad[offset+4]=prop
+                header=(bad[offset]+1)*4
+                struct.pack_into('<I',bad,offset+header-4,binascii.crc32(bad[offset:offset+header-4]))
+                src.write_bytes(bad)
+                result=subprocess.run(command,capture_output=True,timeout=15)
+                assert result.returncode!=0 and b'XZ dictionary' in result.stderr and not called.exists() and not out.exists(),result.stderr
+            print('PASS reject oversized/invalid '+label+' XZ block dictionary before decoding')
+        offset, unpadded = blocks[0]
+        bad=bytearray(dec);header=(bad[offset]+1)*4
+        bad[offset+header]=0 # premature end marker; would disagree with index
+        src.write_bytes(bad)
+        result=subprocess.run(command,capture_output=True,timeout=15)
+        assert result.returncode!=0 and b'end marker disagrees' in result.stderr and not called.exists() and not out.exists(),result.stderr
+        print('PASS reject dishonest block boundary before decoding')
         # The dispatcher's explicit recovery marker is the only fallback.
         dispatch=w/'patch-dispatch.sh'
         dispatch.write_text((ROOT/'module/patch-dispatch.sh').read_text().replace('/system/bin/sh','/bin/sh'))

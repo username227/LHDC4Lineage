@@ -1,4 +1,4 @@
-LHDCv5 0.3.8-test13 — guarded patcher (experimental, Moto G84)
+LHDCv5 0.3.9-test14 — guarded patcher (experimental, Moto G84)
 
 Replaces lhdc_quality_800. Keep the existing audio policy module and control
 v43 LSPosed APK. Install with Magisk and reboot. Toggle Bluetooth off/on if
@@ -67,3 +67,9 @@ recovery, create /data/adb/modules/lhdc_quality_800/legacy-patcher and reboot.
 Remove that marker and reboot to reselect the dynamic generator. A dynamic
 rejection never silently selects the legacy patcher. If installation or
 boot fails, disable the module and reboot as before.
+
+Test14: remove the process-wide virtual memory cap that caused BusyBox to
+abort on Android. Validate every indexed XZ block header and LZMA2 dictionary
+(up to 64 MiB); reject other filter chains. Keep the four-second timeout and
+64 MiB output bound, and invoke BusyBox directly. No native patch, profile,
+boot deadline or mount changes.
