@@ -1,6 +1,6 @@
 # LHDC4Lineage
 
-Experimental LHDCv5 bitrate control for LineageOS 24 (Android 17, ARM64). Development baseline: native Magisk module **0.3.9-test14** and LSPosed control app **v4.3**. Not a general-purpose release or an official LineageOS project.
+Experimental LHDCv5 bitrate control for LineageOS 24 (Android 17, ARM64). Development baseline: native Magisk module **0.3.9-test14** and LSPosed control app **v4.3** (verified); control app **0.4.4-test1** is the next test candidate. Not a general-purpose release or an official LineageOS project.
 
 ## Current status
 
@@ -12,7 +12,7 @@ The module patches a copy of the installed library after structural and byte val
 
 - `module/`: test14 Magisk module, including both guarded profiles and generated patch chunks.
 - `source/adaptive/`: native adaptive controller assembly and linker input.
-- `source/lsposed-v43/`: exact v4.3 app and LSPosed sources, compile-only API stubs.
+- `source/lsposed-v43/`: control app and LSPosed sources (v4.3 baseline with development refinements), compile-only API stubs.
 - `tools/build-native-module.sh`: builds the dynamic Android patcher and packages the Magisk module.
 - `tools/build-control-app.sh`: builds the APK directly from the checked-in sources (requires Android SDK, JDK and local signing key; no key is included).
 - `build-lhdc-control-v43.sh`: historical self-contained v4.3 APK builder.
@@ -23,7 +23,7 @@ The module patches a copy of the installed library after structural and byte val
 
 From the repository root, build and package the module with `tools/build-native-module.sh "$PWD/LHDCv5-Quality-Adaptive-v0.3.9-test14.zip"`. This requires Go and zip.
 
-Build the control app with `bash tools/build-control-app.sh "$PWD/LHDC-Control-v43.apk"`. This uses the existing local test signing key; see the historical v4.3 documentation for details. Scope the LSPosed module to `com.android.bluetooth` only.
+Build the control app with `bash tools/build-control-app.sh "$PWD/LHDC-Control-v44-test1.apk"`. This uses the existing local test signing key; see the historical v4.3 documentation for details. Scope the LSPosed module to `com.android.bluetooth` only. See [Phase 4 test instructions](docs/phase4-control-app.md).
 
 The separate LHDC audio-policy module is no longer required on the tested phone. The beta targets up-to-date ARM64 LineageOS 24 builds with functioning native software A2DP routing; no audio-policy overlay or HAL modification is planned. See [Phase 3 findings](docs/phase3-audio-routing.md). The signed v4.3 APK is not part of the source archives available for this import. Full original/patched Android Bluetooth libraries, historical binary packages, raw logs and signing keys are intentionally omitted. The repository includes the existing GNU GPL v3 license. Review third-party licensing and redistribution rights before release.
 

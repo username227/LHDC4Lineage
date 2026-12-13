@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Builds from checked-in Java sources; does not install or modify the phone.
-output="${1:-$PWD/LHDC-Control.apk}"
+output="${1:-$PWD/LHDC-Control-v44-test1.apk}"
 output=$(realpath -m "$output")
 for cmd in javac jar keytool zip; do command -v "$cmd" >/dev/null || { echo "Missing $cmd (JDK and zip required)" >&2; exit 1; }; done
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
@@ -9,6 +9,10 @@ if [[ ! -d "$sdk/platforms" && -d "$HOME/Android/Sdk/platforms" ]]; then sdk="$H
 bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)
 platform=$(find "$sdk/platforms" -name android.jar -type f 2>/dev/null | sort -V | tail -1 || true)
 if [[ -z "$bt" || -z "$platform" ]]; then echo "Need Android SDK Build-Tools and one SDK Platform under $sdk (NDK alone is insufficient)." >&2; exit 1; fi
+api_dir=$(basename "$(dirname "$platform")")
+if [[ ! "$api_dir" =~ ^android-([0-9]+)$ ]] || (( BASH_REMATCH[1] < 34 )); then
+    echo "Android SDK Platform 34 or newer required for adaptive/themed icon resources." >&2; exit 1
+fi
 for cmd in aapt2 d8 zipalign apksigner; do [[ -x "$bt/$cmd" ]] || { echo "Missing $bt/$cmd" >&2; exit 1; }; done
 # Default to the original desktop key; override to match the installed Termux build.
 key=$(realpath -m "${LHDC_SIGNING_KEY:-$HOME/.local/share/lhdc-quality-test/test.jks}")
@@ -40,6 +44,7 @@ jar cf hook.jar -C classes .
 "$bt/zipalign" -f 4 unsigned.apk aligned.apk
 "$bt/apksigner" sign --ks "$key" --ks-key-alias lhdctest --ks-pass pass:android --key-pass pass:android --out signed.apk aligned.apk
 "$bt/apksigner" verify --print-certs signed.apk
+"$bt/zipalign" -c 4 signed.apk
 mkdir -p "$(dirname "$output")"
 cp signed.apk "$output"
 echo "Built: $output (not installed)"

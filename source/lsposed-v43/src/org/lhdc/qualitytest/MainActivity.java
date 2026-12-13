@@ -9,7 +9,7 @@ import android.view.ViewGroup;
 import android.widget.*;
 import java.io.*;
 import java.util.concurrent.*;
-import java.util.regex.*;
+
 
 public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
     }
     private TextView text(LinearLayout l,String s,int sp){TextView v=new TextView(this);v.setText(s);v.setTextSize(sp);int pad=(int)(4*getResources().getDisplayMetrics().density);v.setPadding(0,pad,0,pad);l.addView(v,new LinearLayout.LayoutParams(-1,-2));return v;}
     private void controls(){boolean yes=active&&!requesting&&pending<0;choices.setEnabled(yes);apply.setEnabled(yes);}
-    @Override protected void onStart(){super.onStart();foreground=true;generation++;active=false;pending=-1;selected=-1;session="";since=0;lastPoll=0;sample=null;feedback.setText("");actual.setText("— kbps");controls();refresh();}
+    @Override protected void onStart(){super.onStart();foreground=true;generation++;active=false;pending=-1;selected=-1;session="";since=0;lastPoll=0;sample=null;feedback.setText("");connection.setText("Checking Bluetooth…");actual.setText("— kbps");mode.setText("Selected mode: —");format.setText("Audio format: —");detail.setText("Waiting for encoder report");controls();refresh();}
     @Override protected void onStop(){foreground=false;generation++;ui.removeCallbacks(tick);worker.execute(()->root.close());super.onStop();}
     @Override protected void onDestroy(){worker.execute(()->root.shutdown());worker.shutdown();super.onDestroy();}
     private static String broadcast(int i){return "/system/bin/am broadcast --user 0 --receiver-foreground -a org.lhdc.qualitytest.CONTROL_V4 -p com.android.bluetooth --ei index "+i;}
@@ -58,6 +58,9 @@ public final class MainActivity extends Activity {
                 if(f.length==8&&"ON".equals(f[1])&&"1".equals(f[3])){
                     int pid=Integer.parseInt(f[2]);if(pid<=0)throw new IOException("Invalid Bluetooth PID");
                     logs=root.run("/system/bin/logcat -b all -d --pid="+pid+" -v epoch bluetooth:I bluetooth-a2dp:I '*:S' | grep -E 'lhdcv5_encoder::lhdc_api|btif_a2dp_source_cleanup_codec_delayed:|bta_av_co.cc:.*SetActivePeer:' | tail -n 1200");
+                    // Do not pair a log window with a connection that changed during collection.
+                    String after=RootSession.result(root.run(broadcast(-1)));
+                    if(!state.equals(after)){state=after;logs="";}
                 }
             }catch(Exception e){err=e.toString();}
             final String s=state,t=logs,error=err;
@@ -98,7 +101,7 @@ public final class MainActivity extends Activity {
         if(index==selected){feedback.setText("Already selected; encoder readout is independent.");return;}
         requesting=true;controls();ui.removeCallbacks(tick);feedback.setText("Sending "+Telemetry.LABELS[index]+"…");final long g=generation;
         worker.execute(()->{String msg;long start=System.currentTimeMillis();try{msg=RootSession.result(root.run(broadcast(index)));}catch(Exception e){msg="Error: "+e;}final String result=msg;
-            ui.post(()->{requesting=false;if(!foreground)return;if(generation!=g){refresh();return;}if(result.equals("LHDCCTL|SENT")){pending=index;requestTime=start;since=start;sample=null;actual.setText("— kbps");feedback.setText("Waiting for native encoder confirmation…");}else feedback.setText("Not applied: "+result);controls();refresh();});
+            ui.post(()->{requesting=false;if(!foreground)return;if(generation!=g){refresh();return;}if(result.equals("LHDCCTL|SENT")){pending=index;requestTime=start;since=start;sample=null;actual.setText("— kbps");detail.setText("Waiting for native encoder report");feedback.setText("Waiting for native encoder confirmation…");}else feedback.setText("Not applied: "+result);controls();refresh();});
         });
     }
 }
