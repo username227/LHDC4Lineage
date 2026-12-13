@@ -82,3 +82,39 @@ candidate strategy, not a universal compatibility guarantee. If symbols are
 absent, reject or use an independently validated signature locator in a later
 iteration. The two samples are from the same device and are not sufficient
 cross-device evidence.
+
+## Cross-device ROM validation (2026-12-13)
+
+Two additional targets were randomly selected from the official lineage-24.0
+build roster, excluding bangkk. Stock lib64/libbluetooth_jni.so was extracted
+from the Bluetooth APEX in each official signed ROM:
+
+| Device | ROM nightly | Platform |
+| --- | --- | --- |
+| Xiaomi Redmi Note 10S (rosemary) | 20261209 | MediaTek MT6785 |
+| Samsung Galaxy Tab S7 LTE (gts7l) | 20261208 | Qualcomm SM8250 |
+| Motorola Moto G84 (bangkk) | 20261211 | Qualcomm SM6375 |
+
+All three libraries are 15,053,000 bytes, ELF64 AArch64, Android API 37,
+Build ID 6df74c7adf8a9195a1e0aa7e3ab3c879. SHA-256 matches the December
+stock input above. Direct cmp against the Motorola file confirmed exact
+byte-for-byte equality for each of the two new inputs.
+
+The unmodified test12 patch-library.sh was executed separately against each
+new input using BusyBox ash on Linux. Both selected profile 20261211,
+completed all guards and reverse-delta verification, and generated identical
+outputs with SHA-256:
+`a9e49c56b41c87f0a79912695df4e3546302c267aa33f655ccd37b878a2bc5e4`.
+
+This demonstrates cross-device file transformation compatibility for these
+specific builds, including the MediaTek target. It does not establish
+successful on-device mounting, HAL routing, LSPosed hooks, or playback on
+either additional device. There are still only two distinct baseline native
+layouts; these new samples do not independently test a third layout. Dynamic
+discovery remains useful for future common Bluetooth builds and variants.
+
+The device trees differ in vendor audio policy, including offload settings,
+absolute versus relative includes, and MediaTek legacy HAL configurations.
+Soong cc/strip.go retains mini debug information by default unless stripping
+options override it. Neither finding guarantees every future ROM will
+include identical native libraries or mini debug symbols.
