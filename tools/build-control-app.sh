@@ -33,7 +33,7 @@ jar cf stub.jar -C stubclasses .
 resources=()
 if [[ -d "$source/res" ]]; then
     "$bt/aapt2" compile --dir "$source/res" -o resources.zip
-    resources=(-R resources.zip)
+    resources=(resources.zip)
 fi
 "$bt/aapt2" link -I "$platform" --manifest "$source/AndroidManifest.xml" -A "$source/assets" --java generated "${resources[@]}" -o unsigned.apk
 mapfile -d '' -t generated_sources < <(find generated -name '*.java' -print0 | sort -z)
