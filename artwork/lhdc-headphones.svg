@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <title>LHDC headphones</title>
+  <desc>Original LHDC project artwork, licensed under GPL-3.0-only.</desc>
+  <rect width="108" height="108" rx="24" fill="#173A50"/>
+  <path d="M32,61 L32,51 C32,38 42,29 54,29 C66,29 76,38 76,51 L76,61" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32,54 L37,54 Q41,54 41,58 L41,73 Q41,77 37,77 L32,77 Q27,77 27,72 L27,59 Q27,54 32,54 Z" fill="#FFFFFF"/>
+  <path d="M76,54 L71,54 Q67,54 67,58 L67,73 Q67,77 71,77 L76,77 Q81,77 81,72 L81,59 Q81,54 76,54 Z" fill="#FFFFFF"/>
+</svg>
