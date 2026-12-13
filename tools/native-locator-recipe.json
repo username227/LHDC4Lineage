@@ -1,0 +1,212 @@
+{
+  "functions": {
+    "user": {
+      "symbol": "_ZN15A2dpCodecConfig18setCodecUserConfigERK24btav_a2dp_codec_config_tS2_PK30tA2DP_ENCODER_INIT_PEER_PARAMSPKhbPhPbS9_S9_",
+      "size": 1048,
+      "edits": [
+        [
+          "chunk08",
+          912,
+          "60f00736"
+        ]
+      ]
+    },
+    "negotiation": {
+      "symbol": "_ZN25A2dpCodecConfigLhdcV5Base14setCodecConfigEPKhbPh",
+      "size": 6236,
+      "edits": [
+        [
+          "chunk09",
+          3308,
+          "f58f4639c80240b2ba129513f52f06395f070071cc000054fa0200345f070071"
+        ],
+        [
+          "chunk10",
+          4064,
+          "2a01"
+        ],
+        [
+          "chunk11",
+          4549,
+          "25"
+        ],
+        [
+          "chunk12",
+          4620,
+          "2901"
+        ],
+        [
+          "chunk13",
+          4644,
+          "0aa18052cae0a0"
+        ],
+        [
+          "chunk14",
+          4804,
+          "a80080520200001468"
+        ],
+        [
+          "chunk15",
+          4940,
+          "641b447a"
+        ],
+        [
+          "chunk16",
+          5097,
+          "5f"
+        ],
+        [
+          "chunk17",
+          5280,
+          "4cbbfff08ce518"
+        ],
+        [
+          "chunk18",
+          5300,
+          "e9031f2a"
+        ]
+      ]
+    },
+    "max": {
+      "symbol": "_Z30A2DP_VendorGetMaxBitRateLhdcV5PjPKh",
+      "size": 388,
+      "edits": [
+        [
+          "chunk19",
+          352,
+          "e80080520400001408"
+        ]
+      ]
+    },
+    "min": {
+      "symbol": "_Z30A2DP_VendorGetMinBitRateLhdcV5PjPKh",
+      "size": 392,
+      "edits": [
+        [
+          "chunk20",
+          356,
+          "a8"
+        ],
+        [
+          "chunk21",
+          372,
+          "68"
+        ]
+      ]
+    },
+    "init": {
+      "symbol": "_Z31a2dp_vendor_lhdcv5_encoder_initPK30tA2DP_ENCODER_INIT_PEER_PARAMSP15A2dpCodecConfigPFjPhjEPFbP6BT_HDRmjE",
+      "size": 2052,
+      "edits": [
+        [
+          "chunk22",
+          600,
+          "887a68b8"
+        ],
+        [
+          "chunk23",
+          636,
+          "887a68b8"
+        ],
+        [
+          "chunk24",
+          1548,
+          "2801"
+        ]
+      ]
+    },
+    "send": {
+      "symbol": "_Z30a2dp_vendor_lhdcv5_send_framesm",
+      "size": 3032,
+      "edits": [
+        [
+          "chunk25",
+          2084,
+          "6007407d"
+        ],
+        [
+          "chunk26",
+          2320,
+          "28678052"
+        ],
+        [
+          "chunk27",
+          2444,
+          "1fa10ff1"
+        ]
+      ]
+    },
+    "setter": {
+      "symbol": "lhdcv5_enc_ffi_set_bitrate_index",
+      "size": 148,
+      "edits": []
+    }
+  },
+  "data": [
+    {
+      "name": "four bitrate tables",
+      "signature": "40000000a0000000c0000000f00000004001000090010000e001000084030000e80300004c040000b004000014050000780500009f8601000070170040000000a0000000c0000000000100004001000090010000f401000084030000e80300004c040000b004000014050000780500009f8601000070170040000000a0000000c0000000000100004001000090010000f401000084030000e80300004c040000b004000014050000780500009f8601000070170040000000a0000000c0000000000100004001000090010000f401000084030000e80300004c040000b004000014050000780500009f86010000701700",
+      "edits": [
+        [
+          "chunk01",
+          4,
+          34
+        ],
+        [
+          "chunk02",
+          64,
+          34
+        ],
+        [
+          "chunk03",
+          124,
+          34
+        ]
+      ]
+    },
+    {
+      "name": "chunk04",
+      "signature": "00d000b300e100ec00d8000601bb0000003a050000354c350601011000000000",
+      "edits": [
+        [
+          "chunk04",
+          15,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "chunk05",
+      "signature": "bb000044ac000000010203040506070009001b0b3e4613232b7f363636367500",
+      "edits": [
+        [
+          "chunk05",
+          15,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "chunk06",
+      "signature": "190b3a4213212958323232324e00000000000001000000020000000300000004",
+      "edits": [
+        [
+          "chunk06",
+          15,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "chunk07",
+      "signature": "0000000600000007000000080000000d0000003200341c0c14383c4c48081810",
+      "edits": [
+        [
+          "chunk07",
+          15,
+          1
+        ]
+      ]
+    }
+  ]
+}
