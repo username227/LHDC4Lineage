@@ -53,6 +53,8 @@ Install the updated Magisk module and APK over your existing installation, then 
 
 LHDC4Lineage has been extensively tested on the Motorola Moto G84 running LineageOS 24.
 
+Other Android ROMs incorporating LineageOS's LHDCv5 implementation may also be compatible, although they have not yet been tested.
+
 The Magisk module adapts the installed Bluetooth library rather than replacing it with an entire library taken from another device. It performs compatibility checks before applying modifications and rejects unsupported library configurations.
 
 Although designed with broader device compatibility in mind, the project is still in active development. Successful operation on every LineageOS device or future Android build is not guaranteed.
