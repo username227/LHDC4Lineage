@@ -1,0 +1,90 @@
+name: Build LHDC4Lineage
+
+on:
+  push:
+    branches: [development, main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+    inputs:
+      release_signing:
+        description: 'Use persistent release signing key (required for distributable APK)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y busybox zip unzip
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Run offline tests
+        run: |
+          tests/test-control-telemetry.sh
+          sh tests/test-zygote.sh
+          sh tests/test-early.sh
+      - name: Build Magisk module
+        run: |
+          mkdir -p dist
+          tools/build-native-module.sh "$PWD/dist/LHDC4Lineage-Magisk.zip"
+          unzip -t dist/LHDC4Lineage-Magisk.zip
+          unzip -p dist/LHDC4Lineage-Magisk.zip native-patcher > "$RUNNER_TEMP/native-patcher"
+          readelf -h "$RUNNER_TEMP/native-patcher" | grep -q AArch64
+      - name: Build APK with temporary CI key
+        if: ${{ !inputs.release_signing }}
+        env:
+          LHDC_ANDROID_PLATFORM: android-35
+          LHDC_ANDROID_BUILD_TOOLS: '35.0.0'
+          LHDC_STORE_PASSWORD: android
+          LHDC_KEY_PASSWORD: android
+        run: |
+          export LHDC_SIGNING_KEY="$RUNNER_TEMP/lhdc-ci.jks"
+          keytool -genkeypair -keystore "$LHDC_SIGNING_KEY" -storetype PKCS12 \
+            -storepass:env LHDC_STORE_PASSWORD -keypass:env LHDC_KEY_PASSWORD \
+            -alias lhdctest -keyalg RSA -keysize 2048 -validity 30 \
+            -dname "CN=LHDC4Lineage CI Test"
+          bash tools/build-control-app.sh "$PWD/dist/LHDC-Control-ci-test.apk"
+      - name: Build APK with persistent release key
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_signing }}
+        env:
+          LHDC_ANDROID_PLATFORM: android-35
+          LHDC_ANDROID_BUILD_TOOLS: '35.0.0'
+          LHDC_KEYSTORE_B64: ${{ secrets.LHDC_KEYSTORE_B64 }}
+          LHDC_STORE_PASSWORD: ${{ secrets.LHDC_STORE_PASSWORD }}
+          LHDC_KEY_PASSWORD: ${{ secrets.LHDC_KEY_PASSWORD }}
+          LHDC_SIGNING_ALIAS: ${{ vars.LHDC_SIGNING_ALIAS || 'lhdctest' }}
+        run: |
+          set -euo pipefail
+          : "${LHDC_KEYSTORE_B64:?Missing LHDC_KEYSTORE_B64 secret}"
+          : "${LHDC_STORE_PASSWORD:?Missing LHDC_STORE_PASSWORD secret}"
+          : "${LHDC_KEY_PASSWORD:?Missing LHDC_KEY_PASSWORD secret}"
+          umask 077
+          export LHDC_SIGNING_KEY="$RUNNER_TEMP/lhdc-release.jks"
+          trap 'rm -f "$LHDC_SIGNING_KEY"' EXIT
+          printf '%s' "$LHDC_KEYSTORE_B64" | base64 --decode > "$LHDC_SIGNING_KEY"
+          unset LHDC_KEYSTORE_B64
+          bash tools/build-control-app.sh "$PWD/dist/LHDC-Control.apk"
+      - name: Verify and checksum artifacts
+        run: |
+          unzip -t dist/*.apk
+          (cd dist && sha256sum *.zip *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LHDC4Lineage-build-${{ github.run_id }}
+          path: dist/
+          if-no-files-found: error

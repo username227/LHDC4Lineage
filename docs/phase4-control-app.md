@@ -24,4 +24,4 @@ Set ANDROID_SDK_ROOT and LHDC_SIGNING_KEY if needed. The latter must refer to th
 4. Pause/resume and reopen the app. If native logs cannot establish the rate, unknown is acceptable; note persistent blank readouts during ordinary playback.
 5. Check 96 kHz and 1000 kbps if convenient. Full mode/format regression belongs to Phase 6.
 
-Offline Java telemetry checks including the G84 adaptive replay passed (19). The Android APK has not yet been compiled or tested on-device. No native code, quality hooks, HAL, or audio policy changes are included in this candidate.
+Offline Java telemetry checks including the G84 adaptive replay passed (19). The user successfully compiled and installed v4.4-test1, passed the eight smoke checks on the G84 (static at fixed 900 kbps, consistent with prior link behavior), and subsequently built and visually verified the refined layout. No cause of the 900 kbps static has been proven. No native code, quality hooks, HAL, or audio policy changes are included in this candidate.

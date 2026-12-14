@@ -3,4 +3,4 @@ name=LHDCv5 Quality + Adaptive (guarded patcher)
 version=0.3.9-test14
 versionCode=15
 author=LHDC project
-description=Experimental symbol-guided runtime patcher for compatible November and December 2026 LHDCv5 layouts. Fixed 256-900/1000 and adaptive. Preserves current Bluetooth binary outside verified edits. Requires audio policy and LSPosed v43. Reboot.
+description=Experimental symbol-guided runtime patcher for compatible November and December 2026 LHDCv5 layouts. Fixed 256-900/1000 and adaptive. Preserves current Bluetooth binary outside verified edits. Requires current LineageOS 24 software A2DP routing and LHDC Control scoped in LSPosed. Reboot.

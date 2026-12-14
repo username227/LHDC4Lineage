@@ -8,7 +8,9 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
 if [[ ! -d "$sdk/platforms" && -d "$HOME/Android/Sdk/platforms" ]]; then sdk="$HOME/Android/Sdk"; fi
 bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)
 platform=$(find "$sdk/platforms" -name android.jar -type f 2>/dev/null | sort -V | tail -1 || true)
-if [[ -z "$bt" || -z "$platform" ]]; then echo "Need Android SDK Build-Tools and one SDK Platform under $sdk (NDK alone is insufficient)." >&2; exit 1; fi
+if [[ -n "${LHDC_ANDROID_PLATFORM:-}" ]]; then platform="$sdk/platforms/$LHDC_ANDROID_PLATFORM/android.jar"; fi
+if [[ -n "${LHDC_ANDROID_BUILD_TOOLS:-}" ]]; then bt="$sdk/build-tools/$LHDC_ANDROID_BUILD_TOOLS"; fi
+if [[ ! -d "$bt" || ! -f "$platform" ]]; then echo "Need Android SDK Build-Tools and one SDK Platform under $sdk (NDK alone is insufficient)." >&2; exit 1; fi
 api_dir=$(basename "$(dirname "$platform")")
 if [[ ! "$api_dir" =~ ^android-([0-9]+)$ ]] || (( BASH_REMATCH[1] < 34 )); then
     echo "Android SDK Platform 34 or newer required for adaptive/themed icon resources." >&2; exit 1
@@ -17,7 +19,10 @@ for cmd in aapt2 d8 zipalign apksigner; do [[ -x "$bt/$cmd" ]] || { echo "Missin
 # Default to the original desktop key; override to match the installed Termux build.
 key=$(realpath -m "${LHDC_SIGNING_KEY:-$HOME/.local/share/lhdc-quality-test/test.jks}")
 [[ -f "$key" ]] || { echo "Signing key missing: $key" >&2; exit 1; }
-keytool -list -keystore "$key" -storepass android -alias lhdctest >/dev/null
+alias=${LHDC_SIGNING_ALIAS:-lhdctest}
+export LHDC_STORE_PASSWORD="${LHDC_STORE_PASSWORD:-android}"
+export LHDC_KEY_PASSWORD="${LHDC_KEY_PASSWORD:-$LHDC_STORE_PASSWORD}"
+keytool -list -keystore "$key" -storepass:env LHDC_STORE_PASSWORD -alias "$alias" >/dev/null
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source="$root/source/lsposed-v43"
 work=$(mktemp -d)
@@ -42,7 +47,7 @@ jar cf hook.jar -C classes .
 "$bt/d8" --min-api 28 --lib "$platform" --classpath stub.jar --output dex hook.jar
 (cd dex && zip -q ../unsigned.apk classes*.dex)
 "$bt/zipalign" -f 4 unsigned.apk aligned.apk
-"$bt/apksigner" sign --ks "$key" --ks-key-alias lhdctest --ks-pass pass:android --key-pass pass:android --out signed.apk aligned.apk
+"$bt/apksigner" sign --ks "$key" --ks-key-alias "$alias" --ks-pass env:LHDC_STORE_PASSWORD --key-pass env:LHDC_KEY_PASSWORD --out signed.apk aligned.apk
 "$bt/apksigner" verify --print-certs signed.apk
 "$bt/zipalign" -c 4 signed.apk
 mkdir -p "$(dirname "$output")"

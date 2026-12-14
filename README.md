@@ -1,6 +1,6 @@
 # LHDC4Lineage
 
-Experimental LHDCv5 bitrate control for LineageOS 24 (Android 17, ARM64). Development baseline: native Magisk module **0.3.9-test14** and LSPosed control app **v4.3** (verified); control app **0.4.4-test1** is the next test candidate. Not a general-purpose release or an official LineageOS project.
+Experimental LHDCv5 bitrate control for LineageOS 24 (Android 17, ARM64). Development baseline: native Magisk module **0.3.9-test14** and LSPosed control app **0.4.4-test1** (verified). Not a general-purpose release or an official LineageOS project.
 
 ## Current status
 
@@ -19,7 +19,11 @@ The module patches a copy of the installed library after structural and byte val
 - `build_profiles.py`, `make-chunks.py`, `reconstruct-original.py`: historical profile generation utilities. The original profile generator needs local test5 reference artifacts, which are not redistributed here.
 - `source/history/`, `source/lsposed/`, `source/magisk-template/`, `docs/historical-test5/`: previous implementation and review material; historical instructions are not current install guidance.
 
-## Building the existing baseline
+## Build and distribution
+
+GitHub Actions builds the Magisk ZIP and APK as separate release assets. Both are required for installation. See [build, signing and installation instructions](docs/phase5-packaging.md). The workflow does not publish releases automatically.
+
+## Building locally
 
 From the repository root, build and package the module with `tools/build-native-module.sh "$PWD/LHDCv5-Quality-Adaptive-v0.3.9-test14.zip"`. This requires Go and zip.
 
@@ -30,5 +34,5 @@ The separate LHDC audio-policy module is no longer required on the tested phone.
 ## Before a public beta
 
 - Verify all fixed rates and adaptive behavior on the Moto G84.
-- Refine the control app and add an app icon, repeatable build/packaging and tester instructions.
+- Verify the CI build and prepare persistent APK signing for public distribution.
 - Invite other ARM64 LineageOS 24 devices for testing, without claiming universal compatibility.
