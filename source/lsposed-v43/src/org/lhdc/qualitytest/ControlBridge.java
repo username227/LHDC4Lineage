@@ -60,7 +60,7 @@ public final class ControlBridge {
             @Override public void onReceive(Context c, Intent i) {
                 if (!ACTION.equals(i.getAction()) || !isOrderedBroadcast()) return;
                 try {
-                    setResultData(handle(loader, i.getIntExtra("index", -1)));
+                    setResultData(handle(loader, i));
                     setResultCode(1);
                 } catch (Throwable e) {
                     report("Control request failed: " + Log.getStackTraceString(e));
@@ -84,8 +84,45 @@ public final class ControlBridge {
     private static int number(Object obj, String name) throws Exception {
         return ((Number)call(obj, name)).intValue();
     }
-    private static String handle(ClassLoader loader, int index) throws Exception {
+    private static long specific(Object cfg, int n) throws Exception {
+        return ((Number)call(cfg,"getCodecSpecific"+n)).longValue();
+    }
+    private static int formats(Object status,Object current) throws Exception {
+        Object caps=call(status,"getCodecsSelectableCapabilities");
+        if (!(caps instanceof Iterable<?>)) return 0;
+        int mask=0, channel=number(current,"getChannelMode");
+        for(Object cap:(Iterable<?>)caps) {
+            if(cap==null || number(cap,"getCodecType")!=7) continue;
+            mask |= FormatOptions.fromCapability(number(cap,"getSampleRate"),
+                    number(cap,"getBitsPerSample"),number(cap,"getChannelMode"),channel);
+        }
+        return mask;
+    }
+    private static Object formatConfig(Class<?> cfg,Object current,int rate,int bits) throws Exception {
+        Constructor<?> ctor;
+        Object codecType;
+        try {
+            Method extended=ServiceLookup.method(cfg,"getExtendedCodecType");
+            codecType=extended.invoke(current);
+            if(codecType==null) throw new IllegalStateException("Missing negotiated codec type");
+            ctor=cfg.getDeclaredConstructor(extended.getReturnType(),int.class,int.class,int.class,int.class,
+                    long.class,long.class,long.class,long.class);
+        } catch(NoSuchMethodException legacy) {
+            codecType=7;
+            ctor=cfg.getDeclaredConstructor(int.class,int.class,int.class,int.class,int.class,
+                    long.class,long.class,long.class,long.class);
+        }
+        ctor.setAccessible(true);
+        return ctor.newInstance(codecType,1000000,rate,bits,number(current,"getChannelMode"),
+                specific(current,1),specific(current,2),specific(current,3),specific(current,4));
+    }
+    private static String handle(ClassLoader loader, Intent request) throws Exception {
+        int index=request.getIntExtra("index",-1);
+        int wantedRate=request.getIntExtra("rate",-1), wantedBits=request.getIntExtra("bits",-1);
+        boolean changeFormat=request.hasExtra("rate") || request.hasExtra("bits");
         if (index < -1 || index > 9) return "LHDCCTL|ERROR|InvalidIndex";
+        if(changeFormat && (index!=-1 || FormatOptions.pair(wantedRate,wantedBits)==0))
+            return "LHDCCTL|ERROR|InvalidFormat";
         Class<?> svc = Class.forName("com.android.bluetooth.a2dp.A2dpService", false, loader);
         Class<?> dev = Class.forName("android.bluetooth.BluetoothDevice", false, loader);
         Class<?> cfg = Class.forName("android.bluetooth.BluetoothCodecConfig", false, loader);
@@ -101,6 +138,32 @@ public final class ControlBridge {
         isPlaying.setAccessible(true);
         boolean playing = Boolean.TRUE.equals(isPlaying.invoke(service, device));
         int rate = number(current,"getSampleRate"), bits = number(current,"getBitsPerSample");
+        if (changeFormat) {
+            if(request.getIntExtra("pid",-1)!=android.os.Process.myPid()
+                    || !request.hasExtra("peer") || request.getIntExtra("peer",0)!=device.hashCode()
+                    || request.getIntExtra("from_rate",-1)!=rate || request.getIntExtra("from_bits",-1)!=bits)
+                return "LHDCCTL|ERROR|AudioConnectionChanged";
+            if(!FormatOptions.allows(formats(status,current),wantedRate,wantedBits))
+                return "LHDCCTL|ERROR|FormatNotSelectable";
+            if(rate==wantedRate && bits==wantedBits) return "LHDCCTL|UNCHANGED";
+            Object wanted=formatConfig(cfg,current,wantedRate,wantedBits);
+            if(number(wanted,"getCodecType")!=7) throw new IllegalStateException("Constructed codec is not LHDC");
+            if(!device.equals(ServiceLookup.method(svc,"getActiveDevice").invoke(service))) return "LHDCCTL|OFF";
+            Object latest=ServiceLookup.method(svc,"getCodecStatus",dev).invoke(service,device);
+            Object latestCfg=latest==null?null:call(latest,"getCodecConfig");
+            if(latestCfg==null || number(latestCfg,"getCodecType")!=7) return "LHDCCTL|OFF";
+            if(number(latestCfg,"getSampleRate")!=rate || number(latestCfg,"getBitsPerSample")!=bits
+                    || number(latestCfg,"getChannelMode")!=number(current,"getChannelMode"))
+                return "LHDCCTL|ERROR|AudioFormatChanged";
+            for(int n=1;n<=4;n++) if(specific(latestCfg,n)!=specific(current,n))
+                return "LHDCCTL|ERROR|CodecParametersChanged";
+            if(!FormatOptions.allows(formats(latest,latestCfg),wantedRate,wantedBits)
+                    || !Boolean.TRUE.equals(ServiceLookup.method(latest.getClass(),"isCodecConfigSelectable",cfg).invoke(latest,wanted)))
+                return "LHDCCTL|ERROR|FormatNotSelectable";
+            report("Requesting PCM rate="+wantedRate+" bits="+wantedBits+" preserving quality=0x"+Long.toHexString(quality));
+            ServiceLookup.method(svc,"setCodecConfigPreference",dev,cfg).invoke(service,device,wanted);
+            return "LHDCCTL|SENT";
+        }
         if (index >= 0) {
             // Request only LHDC quality, keep the current PCM configuration. Never switch codecs.
             // Reuse the exact negotiated codec type on newer Android instead of
@@ -136,7 +199,10 @@ public final class ControlBridge {
             report("Setter returned; awaiting native encoder confirmation (not proof of success)");
             return "LHDCCTL|SENT";
         }
+        int mask=0;
+        try { mask=formats(status,current); }
+        catch(Exception e) { Log.w("LHDCControl","PCM capabilities unavailable",e); }
         return "LHDCCTL|ON|" + android.os.Process.myPid() + "|" + (playing?1:0) + "|"
-                + Long.toHexString(quality) + "|" + rate + "|" + bits + "|" + device.hashCode();
+                + Long.toHexString(quality) + "|" + rate + "|" + bits + "|" + device.hashCode() + "|" + mask;
     }
 }
