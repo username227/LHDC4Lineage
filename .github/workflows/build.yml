@@ -92,7 +92,20 @@ jobs:
           bash tools/build-control-app.sh "$PWD/dist/LHDC-Control.apk"
       - name: Verify and checksum artifacts
         run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version=//p' module/module.prop)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          grep -Fq "android:versionName=\"$version\"" source/lsposed-v43/AndroidManifest.xml
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
           unzip -t dist/*.apk
+          mv dist/LHDC4Lineage-Magisk.zip "dist/LHDC4Lineage-Magisk-v$version.zip"
+          if [[ -f dist/LHDC-Control.apk ]]; then
+            mv dist/LHDC-Control.apk "dist/LHDC-Control-v$version.apk"
+          else
+            mv dist/LHDC-Control-ci-test.apk "dist/LHDC-Control-v$version-ci-test.apk"
+          fi
           (cd dist && sha256sum *.zip *.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

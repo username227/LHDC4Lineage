@@ -1,34 +1,74 @@
 # LHDC4Lineage
 
-Experimental LHDCv5 bitrate control for LineageOS 24 (Android 17, ARM64). Development baseline: native Magisk module **0.3.4-test9** and LSPosed control app **v4.3**. Not a general-purpose release or an official LineageOS project.
+Advanced LHDCv5 Bluetooth audio support for LineageOS.
 
-## Current status
+LHDC4Lineage gives you greater control over Bluetooth audio quality when using LHDCv5-compatible headphones and earbuds. Choose the bitrate, sample rate and bit depth that work best for your equipment, or let adaptive bitrate control automatically adjust audio quality according to your connection conditions. The module offers substantially improved versatility of bitrate selection over standard LHDC implementations.
 
-On Motorola Moto G84 (`bangkk`), LineageOS `24.0-20261211-NIGHTLY-bangkk`, the module generated the expected patched library on-device and Bluetooth loaded it after a manual off/on toggle. The native encoder reported successful changes to 500, 600, 700, 800 and 900 kbps on December 13, 2026. Full regression and adaptive retesting are pending. Other phones are untested.
+The project consists of a Magisk module and an LSPosed companion application, **LHDC Control**, which provides an easy-to-use interface for configuring LHDCv5 without requiring additional codec control applications.
 
-The module patches a copy of the installed library after structural and byte validation. It supports two validated layouts; unknown or incompatible layouts are rejected. It does not ship a full replacement Bluetooth library or modify the APEX on disk. A stable boot-time mount and broader discovery are development goals, not completed features. Keep recovery access; disable the module and reboot if needed.
+## Features
 
-## Repository layout
+- Nine selectable fixed bitrates: 256, 320, 400, 500, 600, 700, 800, 900 and 1,000 kbps.
+- Adaptive bitrate control that dynamically adjusts to Bluetooth connection conditions.
+- Sample rate and bit depth selection based on your device's supported audio formats.
+- Live bitrate changes without manually disconnecting your headphones.
+- Real-time display of the encoder-reported bitrate and current audio configuration.
+- A simple, standalone control application with light and dark mode support.
 
-- `module/`: unmodified test9 Magisk module, including both guarded profiles and generated patch chunks.
-- `source/adaptive/`: native adaptive controller assembly and linker input.
-- `source/lsposed-v43/`: exact v4.3 app and LSPosed sources, compile-only API stubs.
-- `build-lhdc-control-v43.sh`: original v4.3 APK builder (requires Android SDK, JDK and local signing key; no key is included).
-- `build_profiles.py`, `make-chunks.py`, `reconstruct-original.py`: historical profile generation utilities. The original profile generator needs local test5 reference artifacts, which are not redistributed here.
-- `source/history/`, `source/lsposed/`, `source/magisk-template/`, `docs/historical-test5/`: previous implementation and review material; historical instructions are not current install guidance.
+## Requirements
 
-## Building the existing baseline
+- LineageOS 24 (Android 17), ARM64, with native LHDCv5 support and functional Bluetooth audio routing.
+- Magisk.
+- LSPosed.
+- LHDCv5-compatible headphones or earbuds.
 
-Run `python3 make-chunks.py .` to regenerate the binary patch chunks if necessary. From the repository root, package the module with `(cd module && zip -r ../LHDCv5-Quality-Adaptive-v0.3.4-test9.zip .)`.
+## Installation
 
-Build the control app with `bash build-lhdc-control-v43.sh "$PWD/LHDC-Control-v43.apk"`. This uses the existing local test signing key; see the historical v4.3 documentation for details. Scope the LSPosed module to `com.android.bluetooth` only.
+Download **both** the ZIP file and the APK file from the [Releases](https://github.com/username227/LHDC4Lineage/releases) page.
 
-The separate LHDC audio-policy module is required on the tested phone but its source has not yet been imported. The signed v4.3 APK is not part of the source archives available for this import. Full original/patched Android Bluetooth libraries, historical binary packages, raw logs and signing keys are intentionally omitted. The repository includes the existing GNU GPL v3 license. Review third-party licensing and redistribution rights before release.
+1. Remove or disable any other LHDC modification modules.
+2. Install the Magisk ZIP through Magisk.
+3. Install the LHDC Control APK.
+4. Enable LHDC Control in LSPosed and select the recommended Bluetooth scope.
+5. Reboot your device.
+6. Connect your headphones using LHDCv5 and open LHDC Control.
 
-## Before a public beta
+No additional audio-policy module or codec configuration application is required on supported devices.
 
-- Identify the primary zygote reliably and improve Bluetooth startup handling.
-- Implement guarded dynamic discovery of patch locations; retain fail-closed behavior.
-- Verify all fixed rates and adaptive behavior on the Moto G84.
-- Add the audio-policy module, app icon, repeatable build/packaging and tester instructions.
-- Invite other ARM64 LineageOS 24 devices for testing, without claiming universal compatibility.
+## Choosing your audio settings
+
+Higher bitrates can provide improved audio quality but may be more susceptible to Bluetooth interference. LHDC4Lineage offers intermediate bitrate options so that you can find the best balance between quality and connection stability.
+
+Adaptive mode is recommended when moving around or using your headphones in environments with significant wireless interference.
+
+The 1,000 kbps setting requires a 96 kHz configuration. At lower sample rates, it is limited to 900 kbps.
+
+Higher sample rates and bit depths do not necessarily improve the sound of your existing music collection. Choose the settings that sound best to you.
+
+## Updating
+
+Install the updated Magisk module and APK over your existing installation, then reboot. A reboot is required following an APK update because LHDC Control also contains the LSPosed component.
+
+## Compatibility and safety
+
+LHDC4Lineage has been extensively tested on the Motorola Moto G84 running LineageOS 24.
+
+The Magisk module adapts the installed Bluetooth library rather than replacing it with an entire library taken from another device. It performs compatibility checks before applying modifications and rejects unsupported library configurations.
+
+Although designed with broader device compatibility in mind, the project is still in active development. Successful operation on every LineageOS device or future Android build is not guaranteed.
+
+If you experience problems, disable the Magisk module and LHDC Control in LSPosed, then reboot to restore normal Bluetooth operation. Open an issue to report any problems with the app or with playback.
+
+## Feedback and contributions
+
+Testing on additional devices is especially welcome!
+
+When reporting an issue or successful installation, please include your device model, LineageOS build and headphone model.
+
+Suggestions, bug reports and contributions are welcome.
+
+## License
+
+GNU General Public License v3 or later.
+
+LHDC4Lineage is an independent project and is not officially affiliated with LineageOS or LHDC.

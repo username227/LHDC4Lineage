@@ -1,6 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.lhdc.qualitytest" android:versionCode="7" android:versionName="0.4.3-test5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.lhdc.qualitytest" android:versionCode="10" android:versionName="0.5.0">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
- <application android:label="LHDC Control" android:hasCode="true" android:allowBackup="false">
+ <application android:label="LHDC Control" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="true" android:allowBackup="false">
   <activity android:name=".MainActivity" android:exported="true">
    <intent-filter>
     <action android:name="android.intent.action.MAIN" />
@@ -8,6 +8,7 @@
    </intent-filter>
   </activity>
   <meta-data android:name="xposedmodule" android:value="true" />
+  <meta-data android:name="xposedscope" android:value="com.android.bluetooth" />
   <meta-data android:name="xposedminversion" android:value="82" />
   <meta-data android:name="xposeddescription" android:value="LHDC quality hooks and local bitrate controller" />
  </application>

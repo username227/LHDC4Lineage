@@ -1,6 +1,6 @@
 id=lhdc_quality_800
-name=LHDCv5 Quality + Adaptive (guarded patcher)
-version=0.3.4-test9
-versionCode=10
+name=LHDC4Lineage
+version=0.5.0
+versionCode=16
 author=LHDC project
-description=Experimental runtime patcher for compatible November and December 2026 LHDCv5 layouts. Fixed 256-900/1000 and adaptive. Preserves current Bluetooth binary outside verified edits. Requires audio policy and LSPosed v43. Reboot.
+description=LHDCv5 fixed and adaptive bitrate control for compatible ARM64 LineageOS 24 builds. Requires LHDC Control in LSPosed. Reboot after installation.
