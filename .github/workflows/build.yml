@@ -37,11 +37,13 @@ jobs:
       - name: Check source checkout
         run: test -f tools/build-control-app.sh && test -f tools/build-native-module.sh
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y busybox-static zip unzip
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Run offline tests
         run: |
           tests/test-control-telemetry.sh
