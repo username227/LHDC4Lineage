@@ -3,7 +3,13 @@ name: Build LHDC4Lineage
 on:
   push:
     branches: [development, main]
-    paths-ignore: ['docs/**', '**.md']
+    paths:
+      - 'tools/**'
+      - 'source/**'
+      - 'module/**'
+      - 'tests/**'
+      - 'artwork/**'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
     inputs:
       release_signing:
@@ -28,10 +34,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Check source checkout
+        run: test -f tools/build-control-app.sh && test -f tools/build-native-module.sh
+      - uses: android-actions/setup-android@v3
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y busybox zip unzip
+          sudo apt-get install -y busybox-static zip unzip
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Run offline tests
         run: |
