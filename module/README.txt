@@ -1,9 +1,10 @@
-LHDCv5 0.3.9-test14 — guarded patcher (experimental, Moto G84)
+LHDC4Lineage 0.5.0 — guarded LHDCv5 patcher
 
 Replaces lhdc_quality_800. Install the LHDC Control APK separately and scope
 it to com.android.bluetooth in LSPosed. Requires current ARM64 LineageOS 24
-with native software A2DP routing. No separate audio-policy module is needed
-on the tested G84. Install with Magisk and reboot. Toggle Bluetooth off/on if
+with native software A2DP routing. Disable or remove other LHDC modification
+modules. Install the Magisk ZIP and LHDC Control APK, enable the recommended
+Bluetooth scope in LSPosed, and reboot after installation or updates. Toggle Bluetooth off/on if
 boot.log indicates the loaded inode is still the original. If needed disable
 lhdc_quality_800 and reboot; no APEX files are modified on disk.
 
@@ -26,10 +27,14 @@ Static/offline tests: November reconstructed original produces the exact
 previous test5 payload; December produces a relocated payload. Modified
 build-ID is accepted, changes to guarded instruction/table/cave/ELF rejected.
 Early mount inheritance, native software A2DP, fixed and adaptive operation
-verified on G84. Other devices and complete mode/format regression pending.
+verified on G84, including all ten bitrate modes, all six advertised PCM
+formats, reconnects, reboot persistence, and disable/reenable recovery.
+Other devices remain untested.
 No guarantee of future compatibility or absence of crashes. 192 kHz support
 is deferred. Fixed 900/1000 may stutter depending on the Bluetooth link.
-Disable module and reboot if needed.
+Disable both this module and LHDC Control in LSPosed, then reboot if needed.
+
+Historical development notes (test7–test14):
 
 Test7: portable BusyBox block extraction; logs input digest and distinguishes
 read errors from actual guard mismatches. Patch profiles unchanged.

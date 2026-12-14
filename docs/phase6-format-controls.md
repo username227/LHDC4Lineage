@@ -12,4 +12,8 @@ The separate Apply audio format action preserves all four negotiated codec-speci
 - Test a format change while idle, followed by playback. No success is reported solely from setter return.
 - Verify bitrate-only changes still work. 88.2 kHz is exposed only if advertised; its physical behavior is not yet verified.
 
-Offline format-pair unit tests are included in the existing telemetry test runner. Device validation pending.
+Offline format-pair unit tests are included in the existing telemetry test runner. Device validation completed on the G84 on December 13, 2026. The final app is released as version 0.5.0; test2 is the tested implementation baseline.
+
+## Regression results before v0.5.0
+
+Device: Moto G84, LineageOS 24 nightly 20261211, EDIFIER NeoBuds Planar. Native module test14 and production-signed control APK test2. Clean installation without other LHDC modules, recommended LSPosed scope, and boot patching passed. Early mount completed at uptime 6.71 s, with expected December patched SHA-256 and Bluetooth inheriting the patched inode. All nine fixed modes passed on the tested phone; 1000 is capped at 900 below 96 kHz. Static at 900 and subjective lower sound quality at 96 kHz are observations, not established software defects. At fixed 600 kbps, HAL and native encoder logs agreed at 44.1/48/96 kHz and both 16/24 bit. Adaptive encoder reports showed 400 -> 500 -> 600 -> 700 -> 800 -> 700 -> 600 kbps. Codec switching, reconnects, pause/resume, reboot persistence (until an external codec controller changed the preference), and safe disable/reenable recovery passed. The intermittent routing issue did not recur during these tests; this is not proof it is permanently resolved. Other devices and 88.2 kHz remain unverified physically. The final versioned artifacts still require a brief installation smoke test.

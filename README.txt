@@ -1,3 +1,6 @@
+Historical test9 source notes (not current installation/build instructions).
+For current installation, see README.md. For building, see docs/phase5-packaging.md.
+
 Source for test9
 
 The Magisk module is contained in module/. The profiles are fixed structural

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Builds from checked-in Java sources; does not install or modify the phone.
-output="${1:-$PWD/LHDC-Control-v44-test1.apk}"
+output="${1:-$PWD/LHDC-Control-local.apk}"
 output=$(realpath -m "$output")
 for cmd in javac jar keytool zip; do command -v "$cmd" >/dev/null || { echo "Missing $cmd (JDK and zip required)" >&2; exit 1; }; done
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
