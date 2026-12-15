@@ -150,15 +150,17 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){foreground=false;generation++;ui.removeCallbacks(tick);worker.execute(()->root.close());super.onStop();}
     @Override protected void onDestroy(){worker.execute(()->root.shutdown());worker.shutdown();super.onDestroy();}
     private static String broadcast(int i){return "/system/bin/am broadcast --user 0 --receiver-foreground -a org.lhdc.qualitytest.CONTROL_V4 -p com.android.bluetooth --ei index "+i;}
+    private static String statusCommand(){return broadcast(-1)+" --ez telemetry true";}
+    private static boolean snapshotNeeded(String[] f){return f.length==8||f.length==9||(f.length==10&&"fallback".equals(f[9]));}
     private void refresh(){
         if(!foreground||polling||requesting)return;polling=true;long g=generation;
         worker.execute(()->{long pollStarted=System.currentTimeMillis();String state=null,logs="",err=null;
-            try{state=RootSession.result(root.run(broadcast(-1)));String[] f=state.split("\\|");
-                if((f.length==8||f.length==9)&&"ON".equals(f[1])&&"1".equals(f[3])){
+            try{state=RootSession.result(root.run(statusCommand()));String[] f=state.split("\\|");
+                if(snapshotNeeded(f)&&"ON".equals(f[1])&&"1".equals(f[3])){
                     int pid=Integer.parseInt(f[2]);if(pid<=0)throw new IOException("Invalid Bluetooth PID");
                     logs=root.run("/system/bin/logcat -b all -d --pid="+pid+" -v epoch bluetooth:I bluetooth-a2dp:I '*:S' | grep -E 'lhdcv5_encoder::lhdc_api|btif_a2dp_source_cleanup_codec_delayed:|bta_av_co.cc:.*SetActivePeer:' | tail -n 1200");
                     // Do not pair a log window with a connection that changed during collection.
-                    String after=RootSession.result(root.run(broadcast(-1)));
+                    String after=RootSession.result(root.run(statusCommand()));
                     if(!state.equals(after)){state=after;logs="";}
                 }
             }catch(Exception e){err=e.toString();}
@@ -169,10 +171,10 @@ public final class MainActivity extends Activity {
     private void schedule(){ui.removeCallbacks(tick);if(foreground)ui.postDelayed(tick,1500);}
     private void render(String s,String logs,String err){
         if(err!=null||s==null){clear("Unavailable: "+err);return;}
-        String[] f=s.split("\\|");if((f.length!=8&&f.length!=9)||!"ON".equals(f[1])){clear(s.contains("ERROR")?s:"LHDCv5 is not active");return;}
+        String[] f=s.split("\\|");if((f.length!=8&&f.length!=9&&f.length!=10)||!"ON".equals(f[1])){clear(s.contains("ERROR")?s:"LHDCv5 is not active");return;}
         try{
             int pid=Integer.parseInt(f[2]),sel=Telemetry.selected(Long.parseLong(f[4],16)),rate=Integer.parseInt(f[5]),bits=Integer.parseInt(f[6]);boolean playing="1".equals(f[3]);
-            int peer=Integer.parseInt(f[7]),mask=f.length==9?Integer.parseInt(f[8])&255:0;
+            int peer=Integer.parseInt(f[7]),mask=f.length>=9?Integer.parseInt(f[8])&255:0;
             updateFormats(mask,rate,bits,pid,peer);
             String key=f[2]+"/"+f[5]+"/"+f[6]+"/"+f[7];
             if(!key.equals(session)){if(!session.isEmpty()){since=Math.max(since,lastPoll);sample=null;if(pending>=0){feedback.setText("Audio configuration changed; request not confirmed");pending=-1;}}session=key;}
@@ -182,7 +184,7 @@ public final class MainActivity extends Activity {
             format.setText(Telemetry.sampleRate(rate)+" kHz / "+Telemetry.bitDepth(bits)+" bit");
             if(!playing){sample=null;actual.setText("— kbps");detail.setText("Playback idle");}
             else{
-                Telemetry.Sample x=Telemetry.latest(logs,pid,since,rate,bits);
+                Telemetry.Sample x=snapshotNeeded(f)?Telemetry.latest(logs,pid,since,rate,bits):Telemetry.decode(f[9]);
                 sample=Telemetry.confirms(x,sel,rate,since)?x:null;
                 actual.setText(sample==null?"— kbps":sample.rate+" kbps");
                 detail.setText(sample==null?"Waiting for native encoder report":"Last encoder-reported bitrate • "+Math.max(0,(System.currentTimeMillis()-sample.time)/1000)+" s ago");
