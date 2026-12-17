@@ -39,6 +39,31 @@ public final class TelemetryTest {
         check(Telemetry.confirms(latest(adaptive),0,2,0)&&latest(adaptive).rate==800,"adaptive up/down");
         check(Telemetry.confirms(latest(init("110.000",48000,16)+pair("110.001",8,900,9)),9,2,0),"1000 cap at 48 kHz");
         check(Telemetry.confirms(Telemetry.latest(init("110.000",96000,24)+pair("110.001",9,1000,9),42,0,8,2),9,8,0),"1000 at 96 kHz");
+        // Replay the actual report pair from the intermittent blank-display case.
+        String captured="         1797312178.571 13899 13952 I bluetooth: lhdcv5_encoder::lhdc_api::lhdc_api_internal: set target bitrate succeed (index:8, bitrate:900)!\n"
+            +"         1797312178.572 13899 13952 I bluetooth: lhdcv5_encoder::lhdc_api: set target quality succeed: quality_index:13 bitrate_inx:8\n"
+            +"         1797312179.511 13899 13952 I bluetooth: lhdcv5_encoder::lhdc_api::lhdc_api_internal: set target bitrate succeed (index:7, bitrate:800)!\n"
+            +"         1797312179.512 13899 13952 I bluetooth: lhdcv5_encoder::lhdc_api: set target quality succeed: quality_index:13 bitrate_inx:7\n";
+        Telemetry.Tracker stream=new Telemetry.Tracker(13899);
+        for(String l:captured.split("\n"))stream.accept(l);
+        check(Telemetry.latest("",13899,0,2,1)==null,"snapshot loses report when log rotates");
+        check(Telemetry.confirms(stream.sample(0,2,1),0,2,0)&&stream.sample(0,2,1).rate==800,"stream retains 800 after log rotation/UI restart");
+        check(Telemetry.confirms(Telemetry.decode(Telemetry.encode(stream.sample(0,2,1))),0,2,0),"bridge report round trip");
+        check(!Telemetry.confirms(stream.sample(0,2,1),0,2,1797312180000L),"old report cannot confirm new request");
+        check(Telemetry.decode("none")==null&&Telemetry.decode("fallback")==null&&Telemetry.decode("bad,1,2,3")==null,"invalid bridge samples");
+        stream.accept(line("1797312181.000",13899,13952,"bluetooth-a2dp","btif_a2dp_source_cleanup_codec_delayed:"));
+        check(stream.sample(0,2,1)==null&&stream.observed(),"stream invalidates immediately on cleanup");
+        for(String l:captured.split("\n"))stream.accept(l);
+        check(stream.sample(0,2,1)==null,"stream rejects late reports before reinitialization");
+        Telemetry.Tracker fixedStream=new Telemetry.Tracker(42);
+        for(String l:fixed.split("\n"))fixedStream.accept(l);
+        check(Telemetry.confirms(fixedStream.sample(0,2,1),7,2,0),"fixed report persists with no further logs");
+        check(fixedStream.sample(0,8,1)==null,"wrong format rejected");
+        fixedStream.accept(peer.trim());
+        check(fixedStream.sample(0,2,1)==null,"stream invalidates peer change");
+        for(String l:(init("102.000",48000,16)+pair("102.001",5,600,5)).split("\n"))fixedStream.accept(l);
+        check(Telemetry.confirms(fixedStream.sample(0,2,1),5,2,0),"stream recovers on reinit");
+        check(new Telemetry.Tracker(42).sample(0,2,1)==null,"reader restart cannot inherit stale reports");
         if(args.length>0){
             Telemetry.Sample replay=Telemetry.latest(new String(Files.readAllBytes(Paths.get(args[0])),java.nio.charset.StandardCharsets.UTF_8),4145,0,2,1);
             check(Telemetry.confirms(replay,0,2,0)&&replay.rate==800,"G84 captured adaptive replay");

@@ -75,6 +75,7 @@ public final class ControlBridge {
             ctx.registerReceiver(receiver, filter, "android.permission.DUMP", null, Context.RECEIVER_EXPORTED);
         else ctx.registerReceiver(receiver, filter, "android.permission.DUMP", null);
         registered = true;
+        LiveTelemetry.start();
         report("Control bridge registered (v4.3)");
     }
 
@@ -203,6 +204,7 @@ public final class ControlBridge {
         try { mask=formats(status,current); }
         catch(Exception e) { Log.w("LHDCControl","PCM capabilities unavailable",e); }
         return "LHDCCTL|ON|" + android.os.Process.myPid() + "|" + (playing?1:0) + "|"
-                + Long.toHexString(quality) + "|" + rate + "|" + bits + "|" + device.hashCode() + "|" + mask;
+                + Long.toHexString(quality) + "|" + rate + "|" + bits + "|" + device.hashCode() + "|" + mask
+                + (request.getBooleanExtra("telemetry",false)?"|"+LiveTelemetry.report(rate,bits):"");
     }
 }
