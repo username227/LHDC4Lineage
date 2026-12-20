@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.5.2
+- Added automatic update mechanism to the Magisk module.
+
 ## v0.5.1
 - Fixed intermittent loss of live bitrate reporting in LHDC Control.
 - Improved retention of native encoder telemetry across app restarts and Bluetooth log expiration.
