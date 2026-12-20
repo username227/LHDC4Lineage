@@ -49,7 +49,7 @@ Higher sample rates and bit depths do not necessarily improve the sound of your 
 
 - Once version 0.5.2 is installed, the magisk module can be updated from within Magisk.
 - Install the new APK on top of the old APK.
-- Reboot
+- Reboot <p>
 Occasionally, only one of the components requires an update. This will be stated in the release notes.
 
 ## Compatibility and safety
