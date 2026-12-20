@@ -47,7 +47,10 @@ Higher sample rates and bit depths do not necessarily improve the sound of your 
 
 ## Updating
 
-Install the updated Magisk module and APK over your existing installation, then reboot. A reboot is required following an APK update because LHDC Control also contains the LSPosed component.
+- Once version 0.5.2 is installed, the magisk module can be updated from within Magisk.
+- Install the new APK on top of the old APK.
+- Reboot
+Occasionally, only one of the components requires an update. This will be stated in the release notes.
 
 ## Compatibility and safety
 
