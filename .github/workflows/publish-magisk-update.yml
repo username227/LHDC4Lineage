@@ -1,0 +1,50 @@
+name: Publish Magisk Update
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-magisk-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Resolve the latest stable release at execution time, not from an old event.
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          python3 tests/test-release-metadata.py
+          python3 tools/release-metadata.py publish "$RUNNER_TEMP/release.json"
+          git diff --check
+      - name: Publish update feed
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- update.json; then
+            echo 'Magisk update feed is already current.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add update.json
+          git commit -m "Publish Magisk update feed for $(python3 -c 'import json; print(json.load(open("update.json"))["version"])')"
+          # A concurrent change to main must not be overwritten. Retry using Run workflow.
+          git push origin HEAD:refs/heads/main
+          echo 'Magisk update feed updated successfully.' >> "$GITHUB_STEP_SUMMARY"

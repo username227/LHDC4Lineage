@@ -1,0 +1,100 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'New version (for example 0.5.3; no v prefix)'
+        required: true
+        type: string
+      changelog:
+        description: 'Changelog bullets (separate with literal \n or actual newlines)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Validate without pushing a branch or opening a PR'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Prepare and verify version metadata
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_NOTES: ${{ inputs.changelog }}
+        run: |
+          set -euo pipefail
+          python3 tests/test-release-metadata.py
+          python3 tools/release-metadata.py prepare
+          git diff --check
+          git diff --exit-code -- update.json
+          git diff --stat
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y busybox-static
+      - name: Run offline regression tests
+        run: |
+          tests/test-control-telemetry.sh
+          sh tests/test-zygote.sh
+          sh tests/test-early.sh
+      - name: Show release preparation
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          {
+            echo "## Prepared v$RELEASE_VERSION"
+            echo
+            echo 'The existing Magisk update feed has not changed.'
+            echo
+            echo 'Changed files:'
+            git diff --stat
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Push a new release branch and open PR
+        if: ${{ !inputs.dry_run }}
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="release/$RELEASE_VERSION"
+          existing_branch=$(git ls-remote --heads origin "refs/heads/$branch")
+          existing_tag=$(git ls-remote --tags origin "refs/tags/v$RELEASE_VERSION")
+          if [[ -n "$existing_branch" || -n "$existing_tag" ]]; then
+            echo "Release branch or tag already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$(git rev-parse HEAD)" ]]; then
+            echo "main changed during preparation; rerun against current main." >&2
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add module/module.prop source/lsposed-v43/AndroidManifest.xml module/customize.sh module/README.txt CHANGELOG.md
+          git commit -m "Prepare release v$RELEASE_VERSION"
+          # Require the destination branch to remain absent, even if another writer races us.
+          git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          echo "[Open PR manually if needed](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+          gh pr create --base main --head "$branch" \
+            --title "Prepare release v$RELEASE_VERSION" \
+            --body "Automated version metadata and changelog preparation. Offline regression tests passed. Review and squash-merge, then tag, build, sign and publish as usual. update.json remains unchanged until publication." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
