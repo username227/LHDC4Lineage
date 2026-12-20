@@ -4,3 +4,4 @@ version=0.5.1
 versionCode=17
 author=LHDC project
 description=LHDCv5 fixed and adaptive bitrate control for compatible ARM64 LineageOS 24 builds. Requires LHDC Control in LSPosed. Reboot after installation.
+updateJson=https://raw.githubusercontent.com/username227/LHDC4Lineage/main/update.json
