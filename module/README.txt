@@ -1,4 +1,4 @@
-LHDC4Lineage 0.5.1 — guarded LHDCv5 patcher
+LHDC4Lineage 0.5.2 — guarded LHDCv5 patcher
 
 Replaces lhdc_quality_800. Install the LHDC Control APK separately and scope
 it to com.android.bluetooth in LSPosed. Requires current ARM64 LineageOS 24

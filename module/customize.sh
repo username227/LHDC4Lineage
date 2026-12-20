@@ -1,4 +1,4 @@
-ui_print '- Installing LHDC4Lineage v0.5.1'
+ui_print '- Installing LHDC4Lineage v0.5.2'
 ui_print '- Patches the current APEX only after compatibility checks'
 ui_print '- Use current LineageOS 24 and LHDC Control scoped in LSPosed'
 ui_print '- Reboot; disable this module and reboot to roll back'
