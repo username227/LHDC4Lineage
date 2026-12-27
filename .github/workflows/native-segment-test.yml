@@ -1,0 +1,35 @@
+name: Experimental native segment test build
+on:
+  push:
+    branches: [fix/dedicated-native-segment]
+permissions:
+  contents: read
+jobs:
+  native-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Host structural tests
+        run: |
+          work=$(mktemp -d)
+          cp tools/native-patcher/*.go tools/native-*-recipe.json "$work/"
+          (cd "$work"; go test -v main.go main_test.go)
+      - name: Build and validate Magisk test package
+        run: |
+          mkdir dist
+          tools/build-native-module.sh "$PWD/dist/LHDC4Lineage-native-segment-test.zip"
+          unzip -t dist/LHDC4Lineage-native-segment-test.zip
+          unzip -p dist/LHDC4Lineage-native-segment-test.zip native-patcher > "$RUNNER_TEMP/native-patcher"
+          readelf -h "$RUNNER_TEMP/native-patcher" | grep AArch64
+          readelf -l "$RUNNER_TEMP/native-patcher" | grep /system/bin/linker64
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LHDC4Lineage-native-segment-test
+          path: dist/
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 id=lhdc_quality_800
 name=LHDC4Lineage
-version=0.5.2
-versionCode=18
+version=0.5.3-segment-test1
+versionCode=19
 author=LHDC project
-description=LHDCv5 fixed and adaptive bitrate control for compatible ARM64 LineageOS 24 builds. Requires LHDC Control in LSPosed. Reboot after installation.
-updateJson=https://raw.githubusercontent.com/username227/LHDC4Lineage/main/update.json
+description=Experimental dedicated executable segment; December 18 reviewed input only; Android playback not yet verified.
+

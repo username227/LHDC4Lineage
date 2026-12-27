@@ -56,5 +56,8 @@
       ],
       "geometry": "b591b9c8d2a975e4f39af8de602bffecefb0135f110eef61368f317fb5b03063"
     }
+  ],
+  "dedicated_reviewed_inputs": [
+    "cdfee746d73adbc50d38de18c28fe6a3202dabd83ff3f5a859df46bb6b46f07b"
   ]
 }

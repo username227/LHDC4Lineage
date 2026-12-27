@@ -143,11 +143,48 @@ def relocate_controller(recipe, cave_va, destinations):
     return bytes(controller)
 
 
+def add_executable_segment(patched, elf, placement, controller):
+    # Preserve the original table (now inert) and all existing LOAD addresses.
+    d=elf.data; phoff=struct.unpack_from('<Q',d,32)[0]; phnum=struct.unpack_from('<H',d,56)[0]
+    table=placement['table']; table_size=placement['table_size']; off=placement['offset']; va=placement['va']
+    headers=[list(struct.unpack_from('<II6Q',d,phoff+i*56)) for i in range(phnum)]
+    headers[0][2:7]=[table,table,table,table_size,table_size]
+    ro=elf.loads[0]; ri=(ro[0]-phoff)//56
+    headers[ri][5:7]=[table+table_size,table+table_size]
+    last=(elf.loads[-1][0]-phoff)//56
+    headers.insert(last+1,[1,5,off,va,va,len(controller),len(controller),4096])
+    table_bytes=b''.join(struct.pack('<II6Q',*a) for a in headers)
+    require(len(table_bytes)==table_size,'PHDR count mismatch')
+    out=bytearray(patched); struct.pack_into('<Q',out,32,table); struct.pack_into('<H',out,56,len(headers))
+    out[table:table+table_size]=table_bytes
+    out.extend(bytes(off-len(out))); out.extend(controller)
+    pe=loc.Elf(out)
+    require(len(pe.loads)==5 and pe.programs[0]==(6,table,table,table_size,table_size)
+            and pe.mapping(table,table_size,4)==table and pe.mapping(va,len(controller),5)==off,
+            'invalid dedicated mappings')
+    for i,(before,after) in enumerate(zip(elf.loads,pe.loads)):
+        require(before[1:4]==after[1:4] and before[6]==after[6] and
+                (after[4:6]==(table+table_size,)*2 if i==0 else before[4:6]==after[4:6]),
+                'original load changed')
+    reverse=bytearray(out[:len(d)])
+    for a,b in [(32,40),(56,58),(table,table+table_size)]: reverse[a:b]=patched[a:b]
+    require(bytes(reverse)==patched and not any(out[len(d):off]) and out[off:]==controller,'dedicated reverse delta')
+    return bytes(out)
+
+
 def generate(data, locator_recipe, recipe):
     require(len(data)<=loc.MAX_FILE, 'input too large')
     plan=loc.locate(data,locator_recipe)
     elf=loc.Elf(data)
-    authorize(data,elf,plan,recipe)
+    if 'dedicated' in plan:
+        require(digest(data) in recipe.get('dedicated_reviewed_inputs', []),
+                'unreviewed dedicated layout')
+        gp=plan['dependencies']['globals_page_candidate']; bss=elf.section('.bss'); rw=elf.loads[-1]
+        require(bss[1]==8 and bss[2]&7==3 and rw[3]+rw[4]<=bss[3]
+                and bss[3]+bss[5]==rw[3]+rw[5] and bss[3]<=gp+0xbd4 and gp+0xc90<=bss[3]+bss[5],
+                'unexpected globals storage')
+    else:
+        authorize(data,elf,plan,recipe)
     edits=plan['edits']; deps=plan['dependencies']; send=plan['functions']['send']; cave=plan['controller']
     # Return destinations are offsets within the guarded send_frames body.
     destinations={'native_setter':deps['native_setter_va'],'log_print':deps['log_print_va'],
@@ -180,10 +217,11 @@ def generate(data, locator_recipe, recipe):
         pc=offset_va(elf,edits[key]['offset'],4,5)
         replacements[key]=struct.pack('<I',branch(pc,cave['va']+entry))
     rx=[s for s in elf.loads if s[1]==5][0]
-    require(edits['chunk00']['offset']==rx[0]+32 and rx[4]==rx[5] and rx[2]+rx[4]==cave['offset'],'bad segment extent')
-    new_size=rx[4]+len(controller)
-    replacements['chunk00']=struct.pack('<QQ',new_size,new_size)
-    replacements['chunk28']=bytes(controller)
+    if 'dedicated' not in plan:
+        require(edits['chunk00']['offset']==rx[0]+32 and rx[4]==rx[5] and rx[2]+rx[4]==cave['offset'],'bad segment extent')
+        new_size=rx[4]+len(controller)
+        replacements['chunk00']=struct.pack('<QQ',new_size,new_size)
+        replacements['chunk28']=bytes(controller)
     require(set(replacements)==set(edits),'incomplete replacements')
     out=bytearray(data)
     ranges=[]
@@ -197,6 +235,8 @@ def generate(data, locator_recipe, recipe):
         require(previous<=lo and data[previous:lo]==result[previous:lo],'unexpected diff')
         reverse[lo:hi]=data[lo:hi]; previous=hi
     require(data[previous:]==result[previous:] and bytes(reverse)==data,'reverse delta mismatch')
+    if 'dedicated' in plan:
+        result = add_executable_segment(result, elf, plan['dedicated'], controller)
     patched_elf=loc.Elf(result)
     require(patched_elf.sections==elf.sections and patched_elf.mapping(cave['va'],len(controller),5)==cave['offset'], 'invalid generated ELF')
     for i,key in enumerate(('chunk01','chunk02','chunk03')):
@@ -230,3 +270,4 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+
