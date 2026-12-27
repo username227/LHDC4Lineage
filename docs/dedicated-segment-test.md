@@ -20,22 +20,34 @@ table is at 0x3142d0 (672 bytes); new LOAD offset 0xe5a000, VA 0xe63000.
 Comparing the seven targets to the Dec 11 input, all sizes and patch-site
 bytes match; changed instructions are PC-relative B/BL and ADRP only.
 The globals candidate moves from 0xe2f000 to 0xe2e000. This is not a proof of
-ABI compatibility for arbitrary builds. Dedicated placement is generalized
-within the checked geometry class but authorization is deliberately **exact
-stock SHA-256** for the experimental Dec 18 path, stronger than the old
-region guards. A new hash must not be admitted based solely on patch-site
-matches. Dec 25 remains untested. No stock or patched ROM bytes are distributed.
+ABI compatibility for arbitrary builds. On Dec 18, test1 booted with the
+expected patched inode and the native encoder confirmed 800 kbps; the user
+confirmed working bitrate telemetry.
+
+Test2 restores the original coherent region-digest and geometry authorization
+for both placement paths. The two prior guard sets are unchanged. A third
+reviewed set covers Dec 18: the original ten regions (including the short RX
+tail), plus the verified padding containing the relocated PHDR table.
+The dedicated geometry includes the controller VA and new PHDR placement;
+the output-only appended file offset is excluded because nonallocated file
+length may vary. It is recalculated and bounded when generating the output.
+The full-file input SHA-256 above is only a regression identity with an
+expected output assertion, not an authorization selector. A different build
+ID or nonallocated file length can be accepted when all guarded dependencies
+and runtime geometry still match. A change to guarded code/data or geometry
+still requires review. Dec 25 remains unexamined and unapproved.
+No stock or patched ROM bytes are distributed.
 
 Local desktop regression:
 ```
 python3 tests/test-native-dedicated.py NOVEMBER.so DEC11.so DEC18.so
 python3 tests/test-native-android-port.py NOVEMBER.so DEC11.so DEC18.so
 ```
-The first test checks exact historical output hashes and the new output,
-unchanged mapping, hook branches, and malformed input rejection. Go host
-structural tests use a synthetic ELF. Test module is experimental; Android
-dynamic linker acceptance and actual Bluetooth playback are not established
-by static ELF parsing. Run the native helper read-only against the original
-library before installing the module and check the expected output hash.
-Device validation should start with the Dec 18 nightly and only then move to
-Dec 25. Keep a known recovery route to disable the module if Bluetooth fails.
+The first test checks exact historical outputs, mapping, hook branches,
+acceptance of different build IDs and nonallocated file lengths, and fail-closed
+rejection of guarded mutations. Set LHDC_NATIVE_PATCHER and BUSYBOX to absolute
+paths to run the same fixtures and mutations against the compiled Go helper.
+Go host structural tests also use a synthetic ELF. The test2 output for the
+Dec 18 original matches the device-verified test1 output byte for byte.
+Test2 still requires on-device boot verification before the Dec 25 OTA.
+Keep a known recovery route to disable the module if Bluetooth fails.

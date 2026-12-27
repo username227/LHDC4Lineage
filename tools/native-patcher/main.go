@@ -232,7 +232,6 @@ type genRecipe struct {
 	Static   map[string]string `json:"static_edits"`
 	Template string            `json:"controller_template"`
 	Guards   []guardSet        `json:"guard_sets"`
-	DedicatedInputs []string `json:"dedicated_reviewed_inputs"`
 }
 
 func str(v json.RawMessage) string {
@@ -645,6 +644,19 @@ func authorize(e *elf, p plan, r genRecipe) {
 	rw := rwLoads(e)
 	req(note[4] == u64(d, 32)+56*u16(d, 56) && note[4] >= 48, "unexpected header boundary")
 	regions := [][2]int{{0, 40}, {48, note[4] - 48}, {dyn[4], ro[4] + ro[5] - dyn[4]}, {f["setter"].Offset - 61556, 62000}, {f["user"].Offset, f["user"].Size}, {f["negotiation"].Offset - 12388, 32156}, {plt[4], plt[5]}, {p.Cave.Offset, p.Cave.Capacity}, {rw[0].off, rw[0].fs}, {rw[1].off, rw[1].fs}}
+    if p.Dedicated != nil {
+        first, rx := e.loads[0], e.loads[1]
+        rxEnd := rx.off + rx.fs
+        nextOff := len(d)
+        for _, a := range e.loads {
+            if a != rx && a.off >= rxEnd && a.off < nextOff { nextOff = a.off }
+        }
+        regions[7] = [2]int{rxEnd, nextOff-rxEnd}
+        roEnd := first.off + first.fs
+        regions = append(regions, [2]int{roEnd,rx.off-roEnd})
+        req(roEnd <= p.Dedicated.table && p.Dedicated.table+p.Dedicated.size <= rx.off,
+            "unguarded program header destination")
+    }
 	var hashes []string
 	for _, a := range regions {
 		hashes = append(hashes, digest(span(d, a[0], a[1])))
@@ -659,6 +671,14 @@ func authorize(e *elf, p plan, r genRecipe) {
 		}
 	}
 	geometry := map[string]any{"regions": regions, "functions": p.Functions, "edits": p.Edits, "controller": p.Cave, "dependencies": p.Deps, "allocated_sections": mapped}
+    if p.Dedicated != nil {
+        // The appended file offset depends on nonallocated file length, not
+        // runtime compatibility. Keep all mapped addresses and PHDR geometry.
+        c := p.Cave
+        c.Offset = 0
+        geometry["controller"] = c
+        geometry["dedicated"] = map[string]int{"table":p.Dedicated.table,"table_size":p.Dedicated.size}
+    }
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -720,12 +740,8 @@ func generate(d []byte, bb string) []byte {
 	p := locate(e, lr, bb)
     if p.Dedicated != nil {
         req(os.Getpagesize()==4096,"dedicated layout requires 4 KiB runtime pages")
-        n:=0; for _,h:=range gr.DedicatedInputs { if digest(d)==h { n++ } }
-        req(n==1,"unreviewed dedicated layout")
-        gp:=p.Deps["globals_page_candidate"]; bss:=e.sec(".bss"); rw:=e.loads[len(e.loads)-1]
-        req(bss[1]==8 && bss[2]&7==3 && rw.va+rw.fs<=bss[3] && bss[3]+bss[5]==rw.va+rw.ms &&
-            bss[3]<=gp+0xbd4 && gp+0xc90<=bss[3]+bss[5],"unexpected globals storage")
-    } else { authorize(e,p,gr) }
+    }
+    authorize(e,p,gr)
 	send := p.Functions["send"]
 	dst := map[string]int{"setter": p.Deps["native_setter_va"], "log": p.Deps["log_print_va"], "globals": p.Deps["globals_page_candidate"]}
 	for k, rel := range map[string]int{"return": 0xaf4, "cond": 0x990, "resumePacket": 0x8e4, "packet": 0x828, "resumeReject": 0x958, "reject": 0x914} {

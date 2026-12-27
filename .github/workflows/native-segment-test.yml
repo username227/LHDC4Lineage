@@ -29,9 +29,9 @@ jobs:
       - name: Build and validate Magisk test package
         run: |
           mkdir dist
-          tools/build-native-module.sh "$PWD/dist/LHDC4Lineage-native-segment-test.zip"
-          unzip -t dist/LHDC4Lineage-native-segment-test.zip
-          unzip -p dist/LHDC4Lineage-native-segment-test.zip native-patcher > "$RUNNER_TEMP/native-patcher"
+          tools/build-native-module.sh "$PWD/dist/LHDC4Lineage-native-segment-test2.zip"
+          unzip -t dist/LHDC4Lineage-native-segment-test2.zip
+          unzip -p dist/LHDC4Lineage-native-segment-test2.zip native-patcher > "$RUNNER_TEMP/native-patcher"
           readelf -h "$RUNNER_TEMP/native-patcher" | grep AArch64
           readelf -l "$RUNNER_TEMP/native-patcher" | grep /system/bin/linker64
           (cd dist && sha256sum *.zip > SHA256SUMS)

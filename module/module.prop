@@ -1,7 +1,7 @@
 id=lhdc_quality_800
 name=LHDC4Lineage
-version=0.5.3-segment-test1
-versionCode=19
+version=0.5.3-segment-test2
+versionCode=20
 author=LHDC project
-description=Experimental dedicated executable segment; December 18 reviewed input only; Android playback not yet verified.
+description=Experimental dedicated executable segment with dynamic region guards; unknown dependency layouts fail closed.
 

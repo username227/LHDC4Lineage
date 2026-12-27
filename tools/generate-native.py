@@ -27,7 +27,8 @@ FIXUPS = (
 )
 GUARD_NAMES = ('ELF identity', 'program headers', 'link metadata and rodata',
                'Rust encoder', 'user configuration', 'native codec and encoder',
-               'PLT', 'cave', 'TLS and dynamic data', 'writable initializers')
+               'PLT', 'RX tail', 'TLS and dynamic data', 'writable initializers',
+               'PHDR destination padding')
 
 
 def digest(data):
@@ -72,6 +73,18 @@ def guard_regions(data, elf, plan):
              (fn['setter']['offset']-61556,62000),(fn['user']['offset'],fn['user']['size']),
              (fn['negotiation']['offset']-12388,32156),(plt[4],plt[5]),
              (cave['offset'],cave['capacity']),(rw[0][2],rw[0][4]),(rw[1][2],rw[1][4])]
+    if 'dedicated' in plan:
+        # Guard the original RX tail as before, plus the actual on-disk
+        # destination of the relocated program table. The appended RX segment
+        # has no original bytes to hash.
+        first,rx=elf.loads[:2]
+        rx_end=rx[2]+rx[4]
+        next_off=min(s[2] for s in elf.loads if s[2]>=rx_end and s!=rx)
+        regions[7]=(rx_end,next_off-rx_end)
+        ro_end=first[2]+first[4]
+        regions.append((ro_end,rx[2]-ro_end))
+        table=plan['dedicated']['table']; size=plan['dedicated']['table_size']
+        require(ro_end<=table and table+size<=rx[2], 'unguarded program header destination')
     return regions
 
 
@@ -85,6 +98,12 @@ def geometry_digest(elf, plan, regions):
     layout={'regions':regions,'functions':plan['functions'],'edits':plan['edits'],
             'controller':plan['controller'],'dependencies':plan['dependencies'],
             'allocated_sections':mapped}
+    if 'dedicated' in plan:
+        # The appended file offset is deliberately not an authorization key:
+        # verified nonallocated debug data or trailing bytes may change file
+        # length. The actual append location is re-derived and validated.
+        layout['controller']={**plan['controller'],'offset':0}
+        layout['dedicated']={k:plan['dedicated'][k] for k in ('table','table_size')}
     return digest(json.dumps(layout,sort_keys=True,separators=(',',':')).encode())
 
 
@@ -100,8 +119,8 @@ def authorize(data, elf, plan, recipe):
     observed=[digest(loc.span(data,off,size)) for off,size in regions]
     candidates=[g for g in recipe['guard_sets'] if observed==g['digests']]
     require(candidates, 'dependency guards do not match one reviewed layout (candidate only): '+
-            ', '.join(name for i,name in enumerate(GUARD_NAMES)
-                      if all(g['digests'][i]!=observed[i] for g in recipe['guard_sets'])))
+            ', '.join(name for i,name in enumerate(GUARD_NAMES[:len(observed)])
+                      if all(i>=len(g['digests']) or g['digests'][i]!=observed[i] for g in recipe['guard_sets'])))
     require(any(g['geometry']==geometry_digest(elf,plan,regions) for g in candidates),
             'dependency geometry does not match a reviewed layout')
     # All historical edit sites must lie in the corresponding guarded region,
@@ -176,15 +195,7 @@ def generate(data, locator_recipe, recipe):
     require(len(data)<=loc.MAX_FILE, 'input too large')
     plan=loc.locate(data,locator_recipe)
     elf=loc.Elf(data)
-    if 'dedicated' in plan:
-        require(digest(data) in recipe.get('dedicated_reviewed_inputs', []),
-                'unreviewed dedicated layout')
-        gp=plan['dependencies']['globals_page_candidate']; bss=elf.section('.bss'); rw=elf.loads[-1]
-        require(bss[1]==8 and bss[2]&7==3 and rw[3]+rw[4]<=bss[3]
-                and bss[3]+bss[5]==rw[3]+rw[5] and bss[3]<=gp+0xbd4 and gp+0xc90<=bss[3]+bss[5],
-                'unexpected globals storage')
-    else:
-        authorize(data,elf,plan,recipe)
+    authorize(data,elf,plan,recipe)
     edits=plan['edits']; deps=plan['dependencies']; send=plan['functions']['send']; cave=plan['controller']
     # Return destinations are offsets within the guarded send_frames body.
     destinations={'native_setter':deps['native_setter_va'],'log_print':deps['log_print_va'],
