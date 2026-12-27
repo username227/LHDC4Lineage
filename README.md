@@ -101,7 +101,7 @@ Whenever possible, reproduce the problem while playing audio and attempt to sele
 
 If the problem prevents Bluetooth audio from working altogether, simply collect the available diagnostics.
 
-Download [lhdc-diagnostics.sh](https://raw.githubusercontent.com/username227/LHDC4Lineage/main/module/lhdc-diagnostics.sh) (save it with that filename).
+Download [lhdc-diagnostics.sh](https://raw.githubusercontent.com/username227/LHDC4Lineage/main/module/lhdc-diagnostics.sh) from the release assets (save it with that filename). (The script will be incorporated into the Magisk module for the next release.)
 
 **Using ADB from a computer:**
 
