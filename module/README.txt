@@ -82,3 +82,14 @@ abort on Android. Validate every indexed XZ block header and LZMA2 dictionary
 (up to 64 MiB); reject other filter chains. Keep the four-second timeout and
 64 MiB output bound, and invoke BusyBox directly. No native patch, profile,
 boot deadline or mount changes.
+
+Segment test3 (boot timing): retain the 20-second early mount deadline,
+replace the fixed 12-second start limit with a remaining-time budget for
+patching (up to 10s plus 1s kill grace, with a verification reserve), and
+retry transient APEX readiness at most twice, 200ms apart. Do not wait for
+zygote in post-fs-data. The nonblocking late service checks APEX readiness
+and stable zygote identity immediately rather than waiting for boot completion.
+All original digest, namespace, mount ownership and rollback checks remain.
+After a late rollback with any mounts, retain staging until reboot because
+a child might have inherited a mount. Bluetooth settings and processes are
+never changed automatically. Actual boot races still require device testing.

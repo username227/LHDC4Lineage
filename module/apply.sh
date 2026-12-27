@@ -11,48 +11,84 @@ file=$dir/patched.so
 [ ! -e "$moddir/disable" ] && [ ! -e "$moddir/remove" ] || exit 1
 fail(){ echo "ERROR: $*" >&2; exit 1; }
 [ -x "$bb" ] || fail 'Missing Magisk BusyBox'
-[ -f "$base" ] || exit 10
 mode=${1:-late}
 case "$mode" in early|late) ;; *) fail 'Invalid mode';; esac
 # Serialize early and late attempts, including an early script that outlives
 # Magisk's shared blocking budget. A stale lock is not broken until reboot.
 lock=/dev/lhdc-quality-lock
-"$bb" mkdir -m 0700 "$lock" 2>/dev/null || exit 10
+"$bb" mkdir -m 0700 "$lock" 2>/dev/null || { echo "Another mount attempt holds the lock; deferring"; exit 10; }
 trap '"$bb" rmdir "$lock"' 0
 trap 'exit 1' HUP INT TERM
 zygote_proc_root=/proc
 . "$moddir/zygote.sh"
-early_ready(){
-  [ "$(/system/bin/getprop apexd.status)" = ready ] || return 1
-  case "$(/system/bin/getprop init.svc.zygote)" in ''|stopped) ;; *) return 1;; esac
-  case "$(/system/bin/getprop init.svc.zygote_secondary)" in ''|stopped) ;; *) return 1;; esac
-  for name in zygote64 zygote com.android.bluetooth; do
-    [ -z "$(pidof "$name" || true)" ] || return 1
-  done
-  ns=$("$bb" readlink /proc/self/ns/mnt) || return 1
-  [ "$ns" = "$("$bb" readlink /proc/1/ns/mnt)" ] || return 1
-  # Conservative absolute uptime cap, not a claim about Magisk's remaining
-  # shared budget. No waiting for APEX/zygote in the blocking hook.
+# The absolute uptime deadline is deliberately unchanged. It is not a
+# measurement of Magisk's remaining shared post-fs-data budget.
+early_deadline=20
+uptime_seconds(){
   read -r up rest < /proc/uptime || return 1
   case "${up%%.*}" in ''|*[!0-9]*) return 1;; esac
-  [ "${up%%.*}" -lt "$1" ]
+  printf '%s\n' "${up%%.*}"
+}
+early_budget(){
+  # Round down the *remaining* time: reserve a whole second for timeout's
+  # kill grace and another for verification/mounting. Never time out mounts.
+  now=$(uptime_seconds) || return 1
+  budget=$((early_deadline - now - 3))
+  [ "$budget" -gt 0 ] || return 1
+  [ "$budget" -le 10 ] || budget=10
+  printf '%s\n' "$budget"
+}
+apex_ready(){
+  apex_status=$(/system/bin/getprop apexd.status)
+  [ "$apex_status" = ready ] || { echo "APEX not ready: apexd.status=${apex_status:-unset}" >&2; return 1; }
+  [ -f "$base" ] || { echo "Active Bluetooth APEX library missing: $base" >&2; return 1; }
+}
+early_ready(){
+  now=$(uptime_seconds) || { echo 'Cannot read boot uptime' >&2; return 1; }
+  [ "$now" -lt "$1" ] || { echo "Early uptime deadline reached ($now >= $1 seconds)" >&2; return 1; }
+  for svc in zygote zygote_secondary; do
+    state=$(/system/bin/getprop "init.svc.$svc")
+    case "$state" in ''|stopped) ;; *) echo "Early window closed: $svc state=$state" >&2; return 1;; esac
+  done
+  for name in zygote64 zygote com.android.bluetooth; do
+    pids=$(pidof "$name" || true)
+    [ -z "$pids" ] || { echo "Early window closed: $name PID(s) $pids" >&2; return 1; }
+  done
+  ns=$("$bb" readlink /proc/self/ns/mnt) || { echo 'Cannot read current mount namespace' >&2; return 1; }
+  init_ns=$("$bb" readlink /proc/1/ns/mnt) || { echo 'Cannot read init mount namespace' >&2; return 1; }
+  [ "$ns" = "$init_ns" ] || { echo "Early mount namespace mismatch: self=$ns init=$init_ns" >&2; return 1; }
+  # Retry only potentially transient APEX readiness, not zygote or namespace
+  # conditions. Do not wait indefinitely in Magisk's blocking hook.
+  apex_ready || return 11
 }
 if [ "$mode" = early ]; then
   [ ! -e "$moddir/late-only" ] || { echo 'Early mount disabled by late-only marker'; exit 10; }
-  early_ready 12 || { echo 'Early prerequisites not met; deferring'; exit 10; }
+  attempts=0
+  while :; do
+    [ ! -e "$moddir/disable" ] && [ ! -e "$moddir/remove" ] || exit 1
+    early_budget >/dev/null || { echo 'Insufficient early patch time remaining; deferring'; exit 10; }
+    rc=0
+    early_ready "$early_deadline" || rc=$?
+    [ "$rc" -ne 0 ] || break
+    [ "$rc" = 11 ] && [ "$attempts" -lt 2 ] || { echo 'Early prerequisites not met; deferring'; exit 10; }
+    attempts=$((attempts+1))
+    echo "Transient APEX readiness; short retry $attempts/2"
+    "$bb" sleep 0.2
+  done
   scopes=global
 else
+  apex_ready || exit 10
   zyg_identity=$(find_zygote64) || { echo 'Init-managed zygote64 not ready'; exit 10; }
   read -r zyg zyg_start zyg_ns <<EOF_ZYGOTE
 $zyg_identity
 EOF_ZYGOTE
   echo "Zygote candidate: PID=$zyg start=$zyg_start namespace=$zyg_ns"
   sleep 5
-  check_zygote || exit 10
+  check_zygote && apex_ready || exit 10
   scopes='global zygote64'
 fi
 check_window(){
-  if [ "$mode" = early ]; then early_ready 20 || { echo 'Early mount window closed' >&2; return 1; }; else check_zygote; fi
+  if [ "$mode" = early ]; then early_ready "$early_deadline" || { echo 'Early mount window closed' >&2; return 1; }; else check_zygote && apex_ready; fi
 }
 scope=global
 run(){ if [ "$scope" = global ]; then "$@"; else "$bb" nsenter -t "$zyg" -m -- "$@"; fi; }
@@ -91,7 +127,7 @@ if [ "$mode" = late ] && [ -f "$dir/early.ready" ]; then
   echo 'Verifying early mount inheritance'
 else
   # Resolve the active versioned alias by its backing device and inode.
-  original_id=$(identity "$base") || exit 10
+  original_id=$(identity "$base") || { echo "Active APEX identity unavailable"; exit 10; }
   alias=''
   for candidate in /apex/com.android.bt@*/lib64/libbluetooth_jni.so; do
     [ -f "$candidate" ] || continue
@@ -107,7 +143,7 @@ fi
 for scope in $scopes; do
   for dst in "$base" "$alias"; do
     check_window || exit 10
-    run "$bb" test -f "$dst" || exit 10
+    run "$bb" test -f "$dst" || { echo "Source not ready at $scope $dst"; exit 10; }
     h=$(lhdc_sha256 "$dst") || fail 'Cannot hash source'
     if [ "$reuse" = 1 ] && [ "$h" = "$patched" ]; then continue; fi
     [ "$h" = "$original" ] || fail "Different source at $scope $dst"
@@ -148,6 +184,10 @@ cleanup(){
     # A new zygote could have inherited a mount before rollback.
     rollback_ok=0
   fi
+  if [ "$mode" = late ] && [ -n "$mounts" ]; then
+    # Children may have inherited a transient mount while zygote was active.
+    rollback_ok=0
+  fi
   if [ "$rollback_ok" = 1 ] && [ "$reuse" = 0 ]; then
     "$bb" rm -rf "$dir"
   elif [ "$rollback_ok" != 1 ]; then
@@ -160,7 +200,10 @@ trap 'exit 1' HUP INT TERM
 if [ "$reuse" = 0 ]; then
   if [ "$mode" = early ]; then
     # Timeout only the pure file transformation, never a mount transaction.
-    "$bb" timeout -k 1 10 /system/bin/sh "$moddir/patch-dispatch.sh" "$base" "$file" "$bb" || { echo 'Early patch not completed; deferring'; exit 10; }
+    check_window || exit 10
+    budget=$(early_budget) || { echo 'Insufficient time after source verification; deferring'; exit 10; }
+    echo "Early patch timeout: ${budget}s (+1s kill grace); mount deadline: ${early_deadline}s uptime"
+    "$bb" timeout -k 1 "$budget" /system/bin/sh "$moddir/patch-dispatch.sh" "$base" "$file" "$bb" || { echo 'Early patch not completed; deferring'; exit 10; }
   else
     /system/bin/sh "$moddir/patch-dispatch.sh" "$base" "$file" "$bb" || fail 'Library compatibility verification failed; no new mounts applied'
   fi

@@ -1,7 +1,7 @@
 id=lhdc_quality_800
 name=LHDC4Lineage
-version=0.5.3-segment-test2
-versionCode=20
+version=0.5.3-segment-test3
+versionCode=21
 author=LHDC project
-description=Experimental dedicated executable segment with dynamic region guards; unknown dependency layouts fail closed.
+description=Experimental dedicated executable segment with dynamic region guards and bounded early/late boot timing.
 
