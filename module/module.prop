@@ -1,7 +1,7 @@
 id=lhdc_quality_800
 name=LHDC4Lineage
-version=0.5.3-segment-test3
+version=0.5.3
 versionCode=21
 author=LHDC project
-description=Experimental dedicated executable segment with dynamic region guards and bounded early/late boot timing.
-
+description=LHDCv5 fixed and adaptive bitrate control for compatible ARM64 LineageOS 24 builds. Requires LHDC Control in LSPosed.
+updateJson=https://raw.githubusercontent.com/username227/LHDC4Lineage/main/update.json
