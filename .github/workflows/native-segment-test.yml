@@ -19,6 +19,13 @@ jobs:
           work=$(mktemp -d)
           cp tools/native-patcher/*.go tools/native-*-recipe.json "$work/"
           (cd "$work"; go test -v main.go main_test.go)
+          mkdir -p host
+          (cd "$work"; CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$GITHUB_WORKSPACE/host/native-patcher" main.go)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LHDC4Lineage-native-host-verification
+          path: host/native-patcher
+          if-no-files-found: error
       - name: Build and validate Magisk test package
         run: |
           mkdir dist
