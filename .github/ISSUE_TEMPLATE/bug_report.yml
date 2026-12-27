@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a problem with LHDC4Lineage or LHDC Control.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve LHDC4Lineage! Please see the [troubleshooting and reporting instructions](https://github.com/username227/LHDC4Lineage#troubleshooting-and-reporting-issues).
+        Include as much information as you can, even if you cannot collect diagnostics.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Describe the problem
+      description: What happens, and what did you expect to happen? Include any error messages.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Device and software
+      description: Include the following information where available.
+      placeholder: |
+        Device model:
+        ROM and exact build:
+        Magisk version:
+        LSPosed version:
+        LHDC4Lineage version:
+        LHDC Control version:
+        Headphone or earbud model:
+        Selected bitrate, sample rate and bit depth:
+    validations:
+      required: false
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: How can the problem be reproduced? Does it occur consistently or intermittently? Did a previous build work? Does toggling Bluetooth off and on help?
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report
+      description: |
+        Attach lhdc-diagnostics.txt using the instructions in the README, or paste the relevant output. Review it for personal information before posting. If you cannot collect diagnostics, you may leave this field blank.
+    validations:
+      required: false
