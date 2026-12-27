@@ -265,6 +265,7 @@ type plan struct {
 	Edits     map[string]edit
 	Cave      cave
 	Deps      map[string]int
+	Dedicated *placement
 }
 
 // XZ format specification: https://tukaani.org/xz/xz-file-format.txt
@@ -464,21 +465,26 @@ func locate(e *elf, r locRecipe, bb string) plan {
 			nextV = a.va
 		}
 	}
-	req(nextO-end >= controllerSize && nextV-va >= controllerSize && nextO-end <= rx.align && nextO%rx.align == 0 && nextV%rx.align == 0, "insufficient executable padding")
-	for _, b := range span(d, end, nextO-end) {
-		req(b == 0, "executable padding occupied")
-	}
-	for _, s := range e.sections {
-		req(s[1] == 8 || !overlap(end, controllerSize, s[4], s[5]), "controller overlaps file section")
-		req(s[2]&2 == 0 || !overlap(va, controllerSize, s[3], s[5]), "controller overlaps allocated section")
-	}
-	for _, a := range e.programs {
-		req(!overlap(end, controllerSize, a.off, a.fs) && !overlap(va, controllerSize, a.va, a.ms), "controller overlaps segment")
-	}
-	req(!overlap(end, controllerSize, e.shoff, len(e.sections)*64), "controller overlaps section table")
-	p.Cave = cave{nextO - end, end, controllerSize, va}
-	p.Edits["chunk00"] = edit{rx.pos + 32, 16}
-	p.Edits["chunk28"] = edit{end, controllerSize}
+	if nextO-end < controllerSize || nextV-va < controllerSize {
+        p.Dedicated = dedicatedPlacement(e)
+        p.Cave = cave{controllerSize, p.Dedicated.off, controllerSize, p.Dedicated.va}
+    } else {
+		req(nextO-end >= controllerSize && nextV-va >= controllerSize && nextO-end <= rx.align && nextO%rx.align == 0 && nextV%rx.align == 0, "insufficient executable padding")
+		for _, b := range span(d, end, nextO-end) {
+			req(b == 0, "executable padding occupied")
+		}
+		for _, s := range e.sections {
+			req(s[1] == 8 || !overlap(end, controllerSize, s[4], s[5]), "controller overlaps file section")
+			req(s[2]&2 == 0 || !overlap(va, controllerSize, s[3], s[5]), "controller overlaps allocated section")
+		}
+		for _, a := range e.programs {
+			req(!overlap(end, controllerSize, a.off, a.fs) && !overlap(va, controllerSize, a.va, a.ms), "controller overlaps segment")
+		}
+		req(!overlap(end, controllerSize, e.shoff, len(e.sections)*64), "controller overlaps section table")
+		p.Cave = cave{nextO - end, end, controllerSize, va}
+		p.Edits["chunk00"] = edit{rx.pos + 32, 16}
+		p.Edits["chunk28"] = edit{end, controllerSize}
+    }
 	rela, plt, dyn := e.sec(".rela.plt"), e.sec(".plt"), e.symbols(".dynsym")
 	req(rela[1] == 4 && rela[9] == 24 && rela[5]%24 == 0 && rela[6] > 0 && rela[6] < len(e.sections) && e.sections[rela[6]] == e.sec(".dynsym"), "invalid PLT relocations")
 	req(plt[1] == 1 && plt[2]&6 == 6 && e.mapping(plt[3], plt[5], 5) == plt[4] && plt[5] == 32+16*(rela[5]/24), "unexpected PLT layout")
@@ -510,17 +516,104 @@ func locate(e *elf, r locRecipe, bb string) plan {
 	}
 	req(writable, "globals candidate not writable")
 	p.Deps = map[string]int{"native_setter_va": p.Functions["setter"].VA, "log_print_va": logVA, "globals_page_candidate": gp}
-	req(len(p.Edits) == 29, "incomplete edit plan")
-	for i := 0; i < 29; i++ {
-		a, ok := p.Edits[fmt.Sprintf("chunk%02d", i)]
-		req(ok, "missing edit")
-		for j := i + 1; j < 29; j++ {
-			b := p.Edits[fmt.Sprintf("chunk%02d", j)]
-			req(!overlap(a.Offset, a.Size, b.Offset, b.Size), "overlapping edits")
-		}
-	}
+    first,last := 0,29
+    if p.Dedicated != nil { first,last = 1,28 }
+    req(len(p.Edits) == last-first, "incomplete edit plan")
+    for i := first; i < last; i++ {
+        a, ok := p.Edits[fmt.Sprintf("chunk%02d", i)]
+        req(ok, "missing edit")
+        for j := i+1; j < last; j++ {
+            b := p.Edits[fmt.Sprintf("chunk%02d", j)]
+            req(!overlap(a.Offset, a.Size, b.Offset, b.Size), "overlapping edits")
+        }
+    }
 	return p
 }
+
+type placement struct { table, size, off, va int }
+
+func alignUp(n, a int) int { return (n+a-1)&^(a-1) }
+
+func dedicatedPlacement(e *elf) *placement {
+    d := e.d
+    req(len(e.loads)==4,"unsupported dedicated load count")
+    for i, a := range e.loads {
+        req(a.flags==[]int{4,5,6,6}[i] && a.align==4096 && a.off%4096==0 && a.va%4096==0,"unsupported dedicated load geometry")
+    }
+    ro,rx := e.loads[0],e.loads[1]
+    req(ro.off==0 && ro.va==0 && ro.fs==ro.ms && rx.off==rx.va,"unsupported header mapping")
+    phoff,phnum := u64(d,32),u16(d,56)
+    req(phoff==64 && phnum<256 && e.programs[0]==(program{6,phoff,phoff,phnum*56,phnum*56}),"unsupported PHDR")
+    count:=0; for _,a:=range e.programs { if a.typ==6 { count++ } }
+    req(count==1,"ambiguous PHDR")
+    table,size:=alignUp(ro.fs,8),(phnum+1)*56
+    end:=table+size
+    req(end<=rx.off && end<=rx.va && end<=alignUp(ro.fs,4096),"no safe PHDR padding")
+    for _,b:=range span(d,ro.fs,rx.off-ro.fs) { req(b==0,"PHDR padding occupied") }
+    for _,a:=range e.sections {
+        req(a[1]==8 || !overlap(ro.fs,end-ro.fs,a[4],a[5]),"PHDR overlaps section")
+        req(a[2]&2==0 || !overlap(ro.fs,end-ro.fs,a[3],a[5]),"PHDR overlaps allocated section")
+    }
+    for _,a:=range e.programs {
+        req(!overlap(ro.fs,end-ro.fs,a.off,a.fs) && !overlap(ro.fs,end-ro.fs,a.va,a.ms),"PHDR overlaps segment")
+    }
+    req(!overlap(ro.fs,end-ro.fs,e.shoff,len(e.sections)*64),"PHDR overlaps section table")
+    maxVA:=0
+    for _,a:=range e.loads { if a.va+a.ms>maxVA { maxVA=a.va+a.ms } }
+    off,va:=alignUp(len(d),4096),alignUp(maxVA,4096)
+    req(off+controllerSize<=maxFile && va+controllerSize<1<<48,"dedicated segment out of bounds")
+    return &placement{table,size,off,va}
+}
+
+func addExecutableSegment(patched []byte, e *elf, p *placement, ctl []byte) []byte {
+    d:=e.d
+    phoff,phnum:=u64(d,32),u16(d,56)
+    table:=make([]byte,0,p.size)
+    for i:=0;i<phnum;i++ {
+        pos:=phoff+i*56
+        h:=bytes.Clone(span(d,pos,56))
+        if i==0 {
+            for _,o:=range []int{8,16,24} { put64(h,o,p.table) }
+            put64(h,32,p.size); put64(h,40,p.size)
+        }
+        if pos==e.loads[0].pos {
+            put64(h,32,p.table+p.size); put64(h,40,p.table+p.size)
+        }
+        table=append(table,h...)
+        if pos==e.loads[len(e.loads)-1].pos {
+            a:=make([]byte,56)
+            put32(a,0,1); put32(a,4,5)
+            put64(a,8,p.off); put64(a,16,p.va); put64(a,24,p.va)
+            put64(a,32,len(ctl)); put64(a,40,len(ctl)); put64(a,48,4096)
+            table=append(table,a...)
+        }
+    }
+    req(len(table)==p.size,"PHDR count mismatch")
+    out:=make([]byte,p.off+len(ctl))
+    copy(out,patched)
+    put64(out,32,p.table)
+    binary.LittleEndian.PutUint16(span(out,56,2),uint16(phnum+1))
+    copy(span(out,p.table,p.size),table)
+    copy(span(out,p.off,len(ctl)),ctl)
+    pe:=parse(out,false)
+    req(len(pe.loads)==5 && pe.programs[0]==(program{6,p.table,p.table,p.size,p.size}) &&
+        pe.mapping(p.table,p.size,4)==p.table && pe.mapping(p.va,len(ctl),5)==p.off,"invalid dedicated mappings")
+    for i,b:=range e.loads {
+        a:=pe.loads[i]
+        req(a.flags==b.flags && a.off==b.off && a.va==b.va && a.align==b.align,"original load changed")
+        if i==0 { req(a.fs==p.table+p.size && a.ms==a.fs,"bad header load") } else {
+            req(a.fs==b.fs && a.ms==b.ms,"original load size changed")
+        }
+    }
+    reverse:=bytes.Clone(out[:len(d)])
+    for _,a:=range [][2]int{{32,8},{56,2},{p.table,p.size}} {
+        copy(span(reverse,a[0],a[1]),span(patched,a[0],a[1]))
+    }
+    req(bytes.Equal(reverse,patched) && bytes.Equal(out[p.off:],ctl),"dedicated reverse delta")
+    for _,b:=range out[len(d):p.off] { req(b==0,"unexpected appended padding") }
+    return out
+}
+
 func executable(e *elf) load {
 	var l load
 	n := 0
@@ -551,6 +644,19 @@ func authorize(e *elf, p plan, r genRecipe) {
 	rw := rwLoads(e)
 	req(note[4] == u64(d, 32)+56*u16(d, 56) && note[4] >= 48, "unexpected header boundary")
 	regions := [][2]int{{0, 40}, {48, note[4] - 48}, {dyn[4], ro[4] + ro[5] - dyn[4]}, {f["setter"].Offset - 61556, 62000}, {f["user"].Offset, f["user"].Size}, {f["negotiation"].Offset - 12388, 32156}, {plt[4], plt[5]}, {p.Cave.Offset, p.Cave.Capacity}, {rw[0].off, rw[0].fs}, {rw[1].off, rw[1].fs}}
+    if p.Dedicated != nil {
+        first, rx := e.loads[0], e.loads[1]
+        rxEnd := rx.off + rx.fs
+        nextOff := len(d)
+        for _, a := range e.loads {
+            if a != rx && a.off >= rxEnd && a.off < nextOff { nextOff = a.off }
+        }
+        regions[7] = [2]int{rxEnd, nextOff-rxEnd}
+        roEnd := first.off + first.fs
+        regions = append(regions, [2]int{roEnd,rx.off-roEnd})
+        req(roEnd <= p.Dedicated.table && p.Dedicated.table+p.Dedicated.size <= rx.off,
+            "unguarded program header destination")
+    }
 	var hashes []string
 	for _, a := range regions {
 		hashes = append(hashes, digest(span(d, a[0], a[1])))
@@ -565,6 +671,14 @@ func authorize(e *elf, p plan, r genRecipe) {
 		}
 	}
 	geometry := map[string]any{"regions": regions, "functions": p.Functions, "edits": p.Edits, "controller": p.Cave, "dependencies": p.Deps, "allocated_sections": mapped}
+    if p.Dedicated != nil {
+        // The appended file offset depends on nonallocated file length, not
+        // runtime compatibility. Keep all mapped addresses and PHDR geometry.
+        c := p.Cave
+        c.Offset = 0
+        geometry["controller"] = c
+        geometry["dedicated"] = map[string]int{"table":p.Dedicated.table,"table_size":p.Dedicated.size}
+    }
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -624,7 +738,10 @@ func generate(d []byte, bb string) []byte {
 	req(json.Unmarshal(locatorJSON, &lr) == nil && json.Unmarshal(generatorJSON, &gr) == nil, "invalid embedded recipes")
 	e := parse(d, false)
 	p := locate(e, lr, bb)
-	authorize(e, p, gr)
+    if p.Dedicated != nil {
+        req(os.Getpagesize()==4096,"dedicated layout requires 4 KiB runtime pages")
+    }
+    authorize(e,p,gr)
 	send := p.Functions["send"]
 	dst := map[string]int{"setter": p.Deps["native_setter_va"], "log": p.Deps["log_print_va"], "globals": p.Deps["globals_page_candidate"]}
 	for k, rel := range map[string]int{"return": 0xaf4, "cond": 0x990, "resumePacket": 0x8e4, "packet": 0x828, "resumeReject": 0x958, "reject": 0x914} {
@@ -688,13 +805,15 @@ func generate(d []byte, bb string) []byte {
 		put32(enc, 0, branch(pc, p.Cave.VA+entry, false))
 		repl[k] = enc
 	}
-	rx := executable(e)
-	req(p.Edits["chunk00"].Offset == rx.pos+32 && rx.fs == rx.ms && rx.off+rx.fs == p.Cave.Offset, "bad segment extent")
-	enc = make([]byte, 16)
-	put64(enc, 0, rx.fs+len(ctl))
-	put64(enc, 8, rx.fs+len(ctl))
-	repl["chunk00"] = enc
-	repl["chunk28"] = ctl
+    if p.Dedicated==nil {
+		rx := executable(e)
+		req(p.Edits["chunk00"].Offset == rx.pos+32 && rx.fs == rx.ms && rx.off+rx.fs == p.Cave.Offset, "bad segment extent")
+		enc = make([]byte, 16)
+		put64(enc, 0, rx.fs+len(ctl))
+		put64(enc, 8, rx.fs+len(ctl))
+		repl["chunk00"] = enc
+		repl["chunk28"] = ctl
+    }
 	req(len(repl) == len(p.Edits), "incomplete replacements")
 	out := bytes.Clone(d)
 	var ranges []edit
@@ -714,6 +833,7 @@ func generate(d []byte, bb string) []byte {
 		prev = a.Offset + a.Size
 	}
 	req(bytes.Equal(d[prev:], out[prev:]) && bytes.Equal(reverse, d), "reverse delta mismatch")
+	if p.Dedicated!=nil { out=addExecutableSegment(out,e,p.Dedicated,ctl) }
 	pe := parse(out, false)
 	req(len(pe.sections) == len(e.sections) && pe.mapping(p.Cave.VA, len(ctl), 5) == p.Cave.Offset, "invalid generated ELF")
 	for i, s := range pe.sections {
@@ -758,6 +878,8 @@ func run() (status int) {
 	result := generate(d, bb)
 	// Exact known-input output checks are assertions, never compatibility selectors.
 	switch digest(d) {
+	case "cdfee746d73adbc50d38de18c28fe6a3202dabd83ff3f5a859df46bb6b46f07b":
+		req(digest(result) == "718dc638a60177bba118973889d7218d5c51867cee4ca4b9c7be0ead92c4e707", "known December 18 output mismatch")
 	case "09a611a604769e60b4ae7f4b22c567b0d50098912d6594f15d311329599eae0c":
 		req(digest(result) == "cfdec62853fa825fb429a11c70f29fa104373a06f73c83ba379b6a00e27fc676", "known November output mismatch")
 	case "1d10e5d43cda3231e1b2eb67284e367b3d2898ee63f9f4e46e590b4d3697621b":
@@ -786,3 +908,4 @@ func run() (status int) {
 	return 0
 }
 func main() { os.Exit(run()) }
+

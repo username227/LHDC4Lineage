@@ -1,3 +1,4 @@
+
 name: Build LHDC4Lineage
 
 on:
@@ -9,7 +10,10 @@ on:
       - 'module/**'
       - 'tests/**'
       - 'artwork/**'
+      - 'update.json'
       - '.github/workflows/build.yml'
+  pull_request:
+    branches: [development, main]
   workflow_dispatch:
     inputs:
       release_signing:
@@ -49,6 +53,13 @@ jobs:
           tests/test-control-telemetry.sh
           sh tests/test-zygote.sh
           sh tests/test-early.sh
+          sh tests/test-service.sh
+      - name: Run native structural tests
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cp tools/native-patcher/*.go tools/native-*-recipe.json "$work/"
+          (cd "$work"; go test -v main.go main_test.go)
       - name: Build Magisk module
         run: |
           mkdir -p dist
@@ -56,6 +67,7 @@ jobs:
           unzip -t dist/LHDC4Lineage-Magisk.zip
           unzip -p dist/LHDC4Lineage-Magisk.zip native-patcher > "$RUNNER_TEMP/native-patcher"
           readelf -h "$RUNNER_TEMP/native-patcher" | grep -q AArch64
+          readelf -l "$RUNNER_TEMP/native-patcher" | grep -q /system/bin/linker64
       - name: Build APK with temporary CI key
         if: ${{ !inputs.release_signing }}
         env:

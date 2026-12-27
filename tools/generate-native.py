@@ -27,7 +27,8 @@ FIXUPS = (
 )
 GUARD_NAMES = ('ELF identity', 'program headers', 'link metadata and rodata',
                'Rust encoder', 'user configuration', 'native codec and encoder',
-               'PLT', 'cave', 'TLS and dynamic data', 'writable initializers')
+               'PLT', 'RX tail', 'TLS and dynamic data', 'writable initializers',
+               'PHDR destination padding')
 
 
 def digest(data):
@@ -72,6 +73,18 @@ def guard_regions(data, elf, plan):
              (fn['setter']['offset']-61556,62000),(fn['user']['offset'],fn['user']['size']),
              (fn['negotiation']['offset']-12388,32156),(plt[4],plt[5]),
              (cave['offset'],cave['capacity']),(rw[0][2],rw[0][4]),(rw[1][2],rw[1][4])]
+    if 'dedicated' in plan:
+        # Guard the original RX tail as before, plus the actual on-disk
+        # destination of the relocated program table. The appended RX segment
+        # has no original bytes to hash.
+        first,rx=elf.loads[:2]
+        rx_end=rx[2]+rx[4]
+        next_off=min(s[2] for s in elf.loads if s[2]>=rx_end and s!=rx)
+        regions[7]=(rx_end,next_off-rx_end)
+        ro_end=first[2]+first[4]
+        regions.append((ro_end,rx[2]-ro_end))
+        table=plan['dedicated']['table']; size=plan['dedicated']['table_size']
+        require(ro_end<=table and table+size<=rx[2], 'unguarded program header destination')
     return regions
 
 
@@ -85,6 +98,12 @@ def geometry_digest(elf, plan, regions):
     layout={'regions':regions,'functions':plan['functions'],'edits':plan['edits'],
             'controller':plan['controller'],'dependencies':plan['dependencies'],
             'allocated_sections':mapped}
+    if 'dedicated' in plan:
+        # The appended file offset is deliberately not an authorization key:
+        # verified nonallocated debug data or trailing bytes may change file
+        # length. The actual append location is re-derived and validated.
+        layout['controller']={**plan['controller'],'offset':0}
+        layout['dedicated']={k:plan['dedicated'][k] for k in ('table','table_size')}
     return digest(json.dumps(layout,sort_keys=True,separators=(',',':')).encode())
 
 
@@ -100,8 +119,8 @@ def authorize(data, elf, plan, recipe):
     observed=[digest(loc.span(data,off,size)) for off,size in regions]
     candidates=[g for g in recipe['guard_sets'] if observed==g['digests']]
     require(candidates, 'dependency guards do not match one reviewed layout (candidate only): '+
-            ', '.join(name for i,name in enumerate(GUARD_NAMES)
-                      if all(g['digests'][i]!=observed[i] for g in recipe['guard_sets'])))
+            ', '.join(name for i,name in enumerate(GUARD_NAMES[:len(observed)])
+                      if all(i>=len(g['digests']) or g['digests'][i]!=observed[i] for g in recipe['guard_sets'])))
     require(any(g['geometry']==geometry_digest(elf,plan,regions) for g in candidates),
             'dependency geometry does not match a reviewed layout')
     # All historical edit sites must lie in the corresponding guarded region,
@@ -143,6 +162,35 @@ def relocate_controller(recipe, cave_va, destinations):
     return bytes(controller)
 
 
+def add_executable_segment(patched, elf, placement, controller):
+    # Preserve the original table (now inert) and all existing LOAD addresses.
+    d=elf.data; phoff=struct.unpack_from('<Q',d,32)[0]; phnum=struct.unpack_from('<H',d,56)[0]
+    table=placement['table']; table_size=placement['table_size']; off=placement['offset']; va=placement['va']
+    headers=[list(struct.unpack_from('<II6Q',d,phoff+i*56)) for i in range(phnum)]
+    headers[0][2:7]=[table,table,table,table_size,table_size]
+    ro=elf.loads[0]; ri=(ro[0]-phoff)//56
+    headers[ri][5:7]=[table+table_size,table+table_size]
+    last=(elf.loads[-1][0]-phoff)//56
+    headers.insert(last+1,[1,5,off,va,va,len(controller),len(controller),4096])
+    table_bytes=b''.join(struct.pack('<II6Q',*a) for a in headers)
+    require(len(table_bytes)==table_size,'PHDR count mismatch')
+    out=bytearray(patched); struct.pack_into('<Q',out,32,table); struct.pack_into('<H',out,56,len(headers))
+    out[table:table+table_size]=table_bytes
+    out.extend(bytes(off-len(out))); out.extend(controller)
+    pe=loc.Elf(out)
+    require(len(pe.loads)==5 and pe.programs[0]==(6,table,table,table_size,table_size)
+            and pe.mapping(table,table_size,4)==table and pe.mapping(va,len(controller),5)==off,
+            'invalid dedicated mappings')
+    for i,(before,after) in enumerate(zip(elf.loads,pe.loads)):
+        require(before[1:4]==after[1:4] and before[6]==after[6] and
+                (after[4:6]==(table+table_size,)*2 if i==0 else before[4:6]==after[4:6]),
+                'original load changed')
+    reverse=bytearray(out[:len(d)])
+    for a,b in [(32,40),(56,58),(table,table+table_size)]: reverse[a:b]=patched[a:b]
+    require(bytes(reverse)==patched and not any(out[len(d):off]) and out[off:]==controller,'dedicated reverse delta')
+    return bytes(out)
+
+
 def generate(data, locator_recipe, recipe):
     require(len(data)<=loc.MAX_FILE, 'input too large')
     plan=loc.locate(data,locator_recipe)
@@ -180,10 +228,11 @@ def generate(data, locator_recipe, recipe):
         pc=offset_va(elf,edits[key]['offset'],4,5)
         replacements[key]=struct.pack('<I',branch(pc,cave['va']+entry))
     rx=[s for s in elf.loads if s[1]==5][0]
-    require(edits['chunk00']['offset']==rx[0]+32 and rx[4]==rx[5] and rx[2]+rx[4]==cave['offset'],'bad segment extent')
-    new_size=rx[4]+len(controller)
-    replacements['chunk00']=struct.pack('<QQ',new_size,new_size)
-    replacements['chunk28']=bytes(controller)
+    if 'dedicated' not in plan:
+        require(edits['chunk00']['offset']==rx[0]+32 and rx[4]==rx[5] and rx[2]+rx[4]==cave['offset'],'bad segment extent')
+        new_size=rx[4]+len(controller)
+        replacements['chunk00']=struct.pack('<QQ',new_size,new_size)
+        replacements['chunk28']=bytes(controller)
     require(set(replacements)==set(edits),'incomplete replacements')
     out=bytearray(data)
     ranges=[]
@@ -197,6 +246,8 @@ def generate(data, locator_recipe, recipe):
         require(previous<=lo and data[previous:lo]==result[previous:lo],'unexpected diff')
         reverse[lo:hi]=data[lo:hi]; previous=hi
     require(data[previous:]==result[previous:] and bytes(reverse)==data,'reverse delta mismatch')
+    if 'dedicated' in plan:
+        result = add_executable_segment(result, elf, plan['dedicated'], controller)
     patched_elf=loc.Elf(result)
     require(patched_elf.sections==elf.sections and patched_elf.mapping(cave['va'],len(controller),5)==cave['offset'], 'invalid generated ELF')
     for i,key in enumerate(('chunk01','chunk02','chunk03')):
@@ -230,3 +281,4 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+

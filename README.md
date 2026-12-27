@@ -14,6 +14,7 @@ The project consists of a Magisk module and an LSPosed companion application, **
 - Live bitrate changes without manually disconnecting your headphones.
 - Real-time display of the encoder-reported bitrate and current audio configuration.
 - A simple, standalone control application with light and dark mode support.
+- Improved compatibility with Bluetooth library layouts.
 
 ## Requirements
 
@@ -34,6 +35,8 @@ Download **both** the ZIP file and the APK file from the [Releases](https://gith
 6. Connect your headphones using LHDCv5 and open LHDC Control.
 
 No additional audio-policy module or codec configuration application is required on supported devices.
+
+Starting with v0.5.2, automatic updates of the magisk module are available from within Magisk.
 
 ## Choosing your audio settings
 

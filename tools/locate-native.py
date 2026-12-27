@@ -114,6 +114,35 @@ def adrp(word,pc,reg):
     return (pc & ~4095)+(sign(imm,21)<<12)
 
 
+def dedicated_placement(elf):
+    """Plan a new RX mapping without moving existing code/data or changing W^X.
+    Relocate PHDR into verified zero padding within the first R-only LOAD.
+    Restrict this experimental path to the reviewed 4 KiB ELF layout class.
+    """
+    d=elf.data
+    require(len(elf.loads)==4 and [a[1] for a in elf.loads]==[4,5,6,6]
+            and all(a[6]==4096 and a[2]%4096==a[3]%4096==0 for a in elf.loads),
+            'unsupported dedicated load geometry')
+    ro,rx,*_=elf.loads
+    require(ro[2]==ro[3]==0 and ro[4]==ro[5] and rx[2]==rx[3], 'unsupported header mapping')
+    phoff=struct.unpack_from('<Q',d,32)[0]; phnum=struct.unpack_from('<H',d,56)[0]
+    require(phoff==64 and phnum<256 and elf.programs[0]==(6,phoff,phoff,phnum*56,phnum*56)
+            and sum(a[0]==6 for a in elf.programs)==1, 'unsupported PHDR')
+    align=lambda x,a:(x+a-1)&~(a-1)
+    table=align(ro[4],8); size=(phnum+1)*56; end=table+size
+    require(end<=rx[2] and end<=rx[3] and end<=align(ro[4],4096)
+            and not any(span(d,ro[4],rx[2]-ro[4])), 'no safe PHDR padding')
+    for a in elf.sections:
+        require(a[1]==8 or not overlaps(ro[4],end-ro[4],a[4],a[5]), 'PHDR overlaps section')
+        require(not a[2]&2 or not overlaps(ro[4],end-ro[4],a[3],a[5]), 'PHDR overlaps allocated section')
+    for _,o,v,fs,ms in elf.programs:
+        require(not overlaps(ro[4],end-ro[4],o,fs) and not overlaps(ro[4],end-ro[4],v,ms), 'PHDR overlaps segment')
+    require(not overlaps(ro[4],end-ro[4],elf.shoff,len(elf.sections)*64), 'PHDR overlaps section table')
+    off=align(len(d),4096); va=align(max(a[3]+a[5] for a in elf.loads),4096)
+    require(off+CONTROLLER_SIZE<=MAX_FILE and va+CONTROLLER_SIZE<1<<48, 'dedicated segment out of bounds')
+    return {'table':table,'table_size':size,'offset':off,'va':va}
+
+
 def locate(data,recipe):
     elf=Elf(data)
     sec=elf.section('.gnu_debugdata')
@@ -159,16 +188,23 @@ def locate(data,recipe):
     require(fs==ms and cave%4==0 and cave_va%4==0 and align>=4096,'unsupported executable segment end')
     next_off=min([s[2] for s in elf.loads if s[2]>=cave and s!=rx[0]]+[len(data)])
     next_va=min([s[3] for s in elf.loads if s[3]>=cave_va and s!=rx[0]]+[1<<64])
-    require(next_off-cave>=CONTROLLER_SIZE and next_va-cave_va>=CONTROLLER_SIZE and next_off-cave<=align and next_off%align==0 and next_va%align==0,'insufficient or unexpected executable padding')
-    require(not any(span(data,cave,next_off-cave)),'executable padding occupied')
-    for s in elf.sections:
-        require(s[1]==8 or not overlaps(cave,CONTROLLER_SIZE,s[4],s[5]),'controller overlaps file section')
-        require(not s[2]&2 or not overlaps(cave_va,CONTROLLER_SIZE,s[3],s[5]),'controller overlaps allocated section')
-    for typ,po,pv,pfs,pms in elf.programs:
-        require(not overlaps(cave,CONTROLLER_SIZE,po,pfs) and not overlaps(cave_va,CONTROLLER_SIZE,pv,pms), 'controller overlaps program segment')
-    require(not overlaps(cave,CONTROLLER_SIZE,elf.shoff,len(elf.sections)*64),'controller overlaps section headers')
-    edits['chunk00']={'offset':pos+32,'size':16} # both complete size fields, not historical diff span
-    edits['chunk28']={'offset':cave,'size':CONTROLLER_SIZE}
+    dedicated = None
+    if next_off-cave < CONTROLLER_SIZE or next_va-cave_va < CONTROLLER_SIZE:
+        dedicated = dedicated_placement(elf)
+        cave,cave_va=dedicated['offset'],dedicated['va']
+        capacity=CONTROLLER_SIZE
+    else:
+        require(next_off-cave>=CONTROLLER_SIZE and next_va-cave_va>=CONTROLLER_SIZE and next_off-cave<=align and next_off%align==0 and next_va%align==0,'insufficient or unexpected executable padding')
+        require(not any(span(data,cave,next_off-cave)),'executable padding occupied')
+        for s in elf.sections:
+            require(s[1]==8 or not overlaps(cave,CONTROLLER_SIZE,s[4],s[5]),'controller overlaps file section')
+            require(not s[2]&2 or not overlaps(cave_va,CONTROLLER_SIZE,s[3],s[5]),'controller overlaps allocated section')
+        for typ,po,pv,pfs,pms in elf.programs:
+            require(not overlaps(cave,CONTROLLER_SIZE,po,pfs) and not overlaps(cave_va,CONTROLLER_SIZE,pv,pms), 'controller overlaps program segment')
+        require(not overlaps(cave,CONTROLLER_SIZE,elf.shoff,len(elf.sections)*64),'controller overlaps section headers')
+        edits['chunk00']={'offset':pos+32,'size':16} # both complete size fields, not historical diff span
+        edits['chunk28']={'offset':cave,'size':CONTROLLER_SIZE}
+        capacity=next_off-cave
     # Resolve log PLT stub using relocation index and verify the GOT target.
     rela=elf.section('.rela.plt'); plt=elf.section('.plt'); dyn=elf.symbols('.dynsym')
     require(rela[1]==4 and rela[9]==24 and rela[5]%24==0 and 0<rela[6]<len(elf.sections) and elf.sections[rela[6]]==elf.section('.dynsym'),'invalid PLT relocations')
@@ -191,15 +227,17 @@ def locate(data,recipe):
     send=functions['send']; site=send['va']+0x980
     gpage=adrp(struct.unpack('<I',span(data,send['offset']+0x980,4))[0],site,20)
     require(any(s[1]==6 and s[3]<=gpage+0xbd4 and gpage+0xc90<=s[3]+s[5] for s in elf.loads),'globals candidate not writable')
-    require(set(edits)=={f'chunk{i:02d}' for i in range(29)},'incomplete edit plan')
+    require(set(edits)=={f'chunk{i:02d}' for i in (range(1,28) if dedicated else range(29))},'incomplete edit plan')
     for i,(k,a) in enumerate(edits.items()):
         for l,b in list(edits.items())[i+1:]:
             require(not overlaps(a['offset'],a['size'],b['offset'],b['size']),'overlapping edits '+k+' '+l)
-    return {'status':'candidate-only','patch_authorized':False,'functions':functions,'edits':edits,
-            'controller':{'offset':cave,'va':cave_va,'capacity':next_off-cave,'size':CONTROLLER_SIZE},
+    result = {'status':'candidate-only','patch_authorized':False,'functions':functions,'edits':edits,
+            'controller':{'offset':cave,'va':cave_va,'capacity':capacity,'size':CONTROLLER_SIZE},
             'dependencies':{'native_setter_va':functions['setter']['va'],'log_print_va':log_va,'globals_page_candidate':gpage},
             'unverified':['full control flow and instruction semantics','controller ABI, register liveness and internal field offsets','data cross-references and state storage','dynamic replacement encoding and ELF extension']}
 
+    if dedicated: result['dedicated']=dedicated
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -218,3 +256,4 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+
