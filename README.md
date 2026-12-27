@@ -65,7 +65,68 @@ The Magisk module adapts the installed Bluetooth library rather than replacing i
 
 Although designed with broader device compatibility in mind, the project is still in active development. Successful operation on every LineageOS device or future Android build is not guaranteed.
 
-If you experience problems, disable the Magisk module and LHDC Control in LSPosed, then reboot to restore normal Bluetooth operation. Open an issue to report any problems with the app or with playback.
+If you experience problems, disable the Magisk module and LHDC Control in LSPosed, then reboot to restore normal Bluetooth operation. See [Troubleshooting and reporting issues](#troubleshooting-and-reporting-issues) for information on reporting problems with the app or with playback.
+
+## Troubleshooting and reporting issues
+
+If LHDC4Lineage does not work properly on your device, **please [open an issue](https://github.com/username227/LHDC4Lineage/issues/new/choose)**. Reports from additional devices and Android builds are particularly valuable in improving compatibility, even if LHDC4Lineage has never worked on your device.
+
+Please provide diagnostic information whenever possible. This helps distinguish between native library compatibility issues, boot-time mounting problems, LSPosed configuration issues, and Bluetooth encoder problems.
+
+### Before reporting an issue
+
+- Verify that both the Magisk module and LHDC Control are installed.
+- Ensure that LHDC Control is enabled in LSPosed, with the recommended Bluetooth scope selected.
+- Confirm that LHDC Control has been granted root access.
+- Ensure that no other LHDC modification modules are enabled.
+- Confirm that your headphones are connected using LHDCv5, if possible.
+
+If the problem occurs after a ROM update, please indicate whether LHDC4Lineage worked on the previous build.
+
+### Information to include
+
+- Device model.
+- ROM and exact build version.
+- Magisk, LSPosed, LHDC4Lineage and LHDC Control versions.
+- Headphone or earbud model.
+- Selected bitrate, sample rate and bit depth, if applicable.
+- Description of the problem, expected behavior and steps to reproduce it.
+- Whether the problem occurs consistently or intermittently.
+- Whether disabling and re-enabling Bluetooth resolves the problem.
+- Diagnostic report collected using the instructions below.
+
+### Collecting diagnostic information
+
+Whenever possible, reproduce the problem while playing audio and attempt to select two different fixed bitrates in LHDC Control. Collect the diagnostics immediately afterward, preferably before rebooting or toggling Bluetooth.
+
+If the problem prevents Bluetooth audio from working altogether, simply collect the available diagnostics.
+
+Download [lhdc-diagnostics.sh](https://raw.githubusercontent.com/username227/LHDC4Lineage/main/module/lhdc-diagnostics.sh) from the release assets (save it with that filename). (The script will be incorporated into the Magisk module for the next release.)
+
+**Using ADB from a computer:**
+
+Run these commands from the directory containing the downloaded script:
+
+```sh
+adb push lhdc-diagnostics.sh /data/local/tmp/
+adb shell "su -c 'sh /data/local/tmp/lhdc-diagnostics.sh'" > lhdc-diagnostics.txt 2>&1
+```
+
+**Using a terminal application on Android:**
+
+Save the script in your Downloads folder, then run:
+
+```sh
+su -c 'sh /sdcard/Download/lhdc-diagnostics.sh > /sdcard/Download/lhdc-diagnostics.txt 2>&1'
+```
+
+Attach the resulting `lhdc-diagnostics.txt` file to your GitHub issue. The script only creates a diagnostic report; it does not modify system files or Bluetooth settings.
+
+Empty results, missing files and error messages can also provide useful diagnostic information. If the LSPosed logs are unavailable, you can obtain them through the LSPosed Manager.
+
+Please review the output for any personal information, such as Bluetooth device addresses, before posting it publicly.
+
+If you are unable to collect diagnostics, please report the problem anyway.
 
 ## Feedback and contributions
 
